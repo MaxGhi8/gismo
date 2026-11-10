@@ -1,6 +1,6 @@
-\documentclass{article}
-\usepackage[english]{babel}
-\usepackage[letterpaper,top=2cm,bottom=2cm,left=3cm,right=3cm,marginparwidth=1.75cm]{geometry}
+\documentclass[preprint,11pt,sort&compress]{elsarticle}
+\usepackage[italian,english]{babel}
+\usepackage[a4paper,margin=2.5cm]{geometry}
 \usepackage{lmodern}
 \usepackage[T1]{fontenc}
 
@@ -8,6 +8,7 @@
 \usepackage{amsmath}
 \usepackage{amsfonts}
 \usepackage{graphicx}
+\usepackage{xcolor}
 \usepackage[colorlinks=true, allcolors=blue]{hyperref}
 \usepackage{booktabs}
 \usepackage{subcaption}
@@ -18,28 +19,26 @@
 \usepackage{algpseudocode}
 \algdef{SE}[PARFOR]{ParFor}{EndParFor}[1]{\textbf{parfor} $#1$ \textbf{do}}{\textbf{end parfor}}
 % bibliography
-\usepackage{authblk}
 \usepackage{csquotes}
-%\usepackage[style=numeric, backend=bibtex]{biblatex}
-%\addbibresource{references.bib}
-% tikz
-\usepackage{tikz}
-\usetikzlibrary{positioning, arrows.meta, fit, shapes.geometric, calc, shadows}
-% Author notes are suppressed in the submission version.  The commands remain
-% defined because Section 1 is intentionally kept verbatim.
 \newcommand{\mg}[1]{}
 \newcommand{\mginline}[1]{}
 \newcommand{\al}[1]{}
 \newcommand{\alinline}[1]{}
 
-\title{Neural preconditioning}
-\date{}
-\author[1]{Massimiliano Ghiotto}
-\author[2]{Alessandro Lucantonio}
-\affil[1]{Department of Mathematics, University of Pavia}
-\affil[2]{Department of Mechanical and Production Engineering, Aarhus University}
+% -----------------------------------------------------------------------
+% Notes for the authors: green, in Italian. They explain the main ideas of
+% the technical parts. Use \shownotesfalse to remove them (e.g. before
+% submission).
+% -----------------------------------------------------------------------
+\newif\ifshownotes
+\shownotestrue
+\definecolor{notegreen}{RGB}{0,115,55}
+\newcommand{\nota}[1]{\ifshownotes\par\smallskip
+    {\color{notegreen}\small\noindent
+        \begin{otherlanguage*}{italian}\textbf{[Nota]}~#1\end{otherlanguage*}\par}%
+    \smallskip\fi}
 
-
+% \journal{Comput. Methods Appl. Mech. Engrg.}
 
 % User defined commands
 \newcommand{\vect}[1]{\boldsymbol{#1}}
@@ -47,6 +46,7 @@
 \newcommand{\N}{\mathbb{N}}
 \newcommand{\skel}{\Gamma} % skeleton (interface) index set
 \DeclareMathOperator{\spann}{span}
+\DeclareMathOperator{\cond}{cond}
 \newcommand{\npatch}{K} % number of patches
 
 % -----------------------------------------------------------------------
@@ -89,10 +89,16 @@
 \newcommand{\Jfull}{J}                            % global jump operator
 \newcommand{\Jskel}[1]{\widehat{J}_{#1}}         % jump restricted to skeleton DOFs
 \newcommand{\Jaug}[1]{\widetilde{J}_{#1}}        % augmented jump (IETI)
+\newcommand{\JD}[1]{J_{D,#1}}                    % scaled skeleton jump
+\newcommand{\Jtr}[1]{\check{J}_{#1}}             % jump restricted to its nonzero columns
 
 % Schur complements
 \newcommand{\Sloc}[1]{S_{#1}}                    % local Dirichlet Schur complement
-\newcommand{\Snn}{\mathcal{S}_{\theta}}          % neural Schur operator
+\newcommand{\nskel}[1]{n_{\Gamma,#1}}            % number of skeleton dofs of patch k
+
+% Learned and calibrated local matrices
+\newcommand{\Mloc}[1]{M_{#1}}                    % learned local matrix
+\newcommand{\Mcal}[1]{\widetilde{M}_{#1}}        % calibrated local matrix
 
 % Primal constraints and basis
 \newcommand{\Cloc}[1]{C_{#1}}                    % primal constraint matrix
@@ -104,17 +110,15 @@
 \newcommand{\gschur}{\vect{g}}                    % interface right-hand side
 
 % Preconditioners
-\newcommand{\Psd}{M_{sD}^{-1}}                   % scaled Dirichlet preconditioner
-\newcommand{\Pneural}{M_{\theta}^{-1}}            % neural preconditioner
+\newcommand{\Psd}{P_{\mathrm{SD}}}               % scaled Dirichlet preconditioner
+\newcommand{\Pzero}{P_{0}}                        % neural base preconditioner (after calibration)
+\newcommand{\Pq}{P_{q}}                           % globally corrected preconditioner
 
 % Neural architecture
 \newcommand{\dv}{d_v}                             % latent dimension of Transformer
 
 % Multiplicity scaling
 \newcommand{\Dmult}[1]{D_{#1}}                   % multiplicity-weighted diagonal
-
-% Free local degrees of freedom of patch k (skeleton + interior)
-\newcommand{\dofset}{\mathcal{N}}                % index set of free local dofs
 
 % Local and augmented solutions
 \newcommand{\uloc}[1]{\vect{u}_{#1}}             % local patch solution
@@ -136,18 +140,146 @@
 \numberwithin{equation}{section}
 
 
+\input{result_macros.tex}
+
 \begin{document}
-\maketitle
-% \tableofcontents
+\begin{frontmatter}
+    \title{Geometry-conditioned
+        neural Schur complements with spectral corrections for IETI-DP
+        preconditioning}
+    \author[pavia]{Massimiliano Ghiotto}
+    \author[aarhus]{Alessandro Lucantonio}
+    \address[pavia]{Department of Mathematics, University of Pavia, Italy}
+    \address[aarhus]{Department of Mechanical and Production Engineering, Aarhus University, Denmark}
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%% Abstract
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\begin{abstract}
-\end{abstract}
+    %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    %% Abstract
+    %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    \begin{abstract}
+        We propose a neural preconditioner for the dual-primal Isogeometric
+        Tearing and Interconnecting (IETI-DP) method. In the scaled Dirichlet
+        preconditioner, the local Schur complement of each patch is replaced by
+        a matrix that a Transformer network predicts from the geometry of the
+        patch. The prediction has a low-rank-plus-shift form, so it is symmetric
+        positive definite by construction, and it is computed only once, during
+        the setup. Since a learned approximation is never exact, we complete it
+        with two spectral corrections: a local calibration, which corrects the
+        worst generalized eigenvalues of the learned matrix with respect to the
+        exact Schur complement, and a global low-rank correction of the assembled
+        preconditioner, built from Ritz vectors of the preconditioned interface
+        operator. Both corrections preserve positivity. The global one is
+        computed by a block Krylov method that only needs applications of the
+        interface operator and of the preconditioner, without inverses or square
+        roots. The interface operator is never approximated; we only reorganize
+        its application by precomputing the local responses on the interface
+        coordinates. We test the method on sixteen configurations of a planar
+        multipatch domain and of a NURBS surface in $\R^3$, varying degree,
+        refinement and number of patches, and we verify every solution against
+        an independent direct solve. With six CPU cores, the proposed
+        preconditioner has a lower mean solve time than the standard scaled
+        Dirichlet preconditioner in all \TimeWins{} cases, with time ratios
+        between \BaselineSpeedupMin{} and \BaselineSpeedupMax{}. It is also
+        faster than conjugate gradient and GMRES with symmetric Gauss--Seidel on
+        the global system in all cases, and faster than a sparse direct
+        back-substitution in \DirectWins{} cases. A comparison with a scaled
+        Dirichlet preconditioner that uses the same precomputed local operators
+        shows that a large part of the speedup comes from this precomputation;
+        setup costs are reported separately.
+    \end{abstract}
+    \begin{keyword}
+        isogeometric analysis \sep IETI-DP \sep neural preconditioning \sep
+        Schur complement \sep spectral correction \sep parallel preconditioning
+    \end{keyword}
+\end{frontmatter}
 
-\noindent\textbf{Keywords:} isogeometric analysis; IETI-DP; domain
-decomposition; neural preconditioning; Schur complement; geometry transfer.
+\nota{Le note in verde spiegano le idee principali delle
+    parti più tecniche (soprattutto precondizionatori e algebra lineare).}
+
+\section{Introduction}\label{sec:introduction}
+
+Isogeometric analysis (IGA) represents both the geometry and the solution
+fields with spline spaces, providing a direct connection between
+computer-aided design and Galerkin
+discretizations~\cite{hughes2005isogeometric,cottrell2009isogeometric}.
+Complex geometries are typically described by several patches, and $h$-
+and $p$-refinement increase both the size and the condition number of the
+resulting linear systems, so that the linear solver becomes an essential
+part of the method. Fast solvers and robust multigrid methods exploit the
+tensor-product structure of spline
+spaces~\cite{sangalli2016isogeometric,hofreither2017robust,tielen2020pmultigrid};
+domain decomposition methods, instead, organize the computation around the
+patches themselves.
+
+Isogeometric Tearing and Interconnecting (IETI) and its dual-primal
+variant IETI-DP~\cite{kleiss2012ieti,schneckenleitner2020condition} solve
+independent problems on each patch, glue them with Lagrange multipliers,
+and solve an interface problem for the multipliers by a preconditioned
+conjugate gradient (PCG) method. The standard choice for the
+preconditioner is the scaled Dirichlet preconditioner, which applies the
+exact local Schur complement of every patch. This requires, at every PCG
+iteration, a solve with the interior stiffness matrix of each patch. The
+local Schur complement is a discrete Dirichlet-to-Neumann map: for a fixed
+coefficient and discretization it depends only on the geometry of the
+patch. This makes it a natural candidate for a learned, geometry-dependent
+approximation that can be evaluated once and reused.
+
+Neural operators learn maps between function
+spaces~\cite{lu2021learning} and have been used to build hybrid iterative
+solvers and preconditioners for parametric
+problems~\cite{kopanivcakova2025deeponet,kahana2023geometry,lee2025hybrid}.
+In the isogeometric setting, IGANets~\cite{moller2026iganet} use the spline
+description of the geometry directly as the input of the network. Two
+difficulties are common to these approaches~\cite{wu2026dlhim}. First, a
+small training error does not imply a good preconditioner: the convergence
+of PCG depends on the whole spectrum of the preconditioned operator,
+including the directions that are poorly represented in the training data.
+Second, standard PCG requires a preconditioner that is linear, fixed and
+symmetric positive definite (SPD); a nonlinear or iteration-dependent
+action requires flexible Krylov methods~\cite{notay2000flexible}.
+
+In this work we address both difficulties within IETI-DP. We do not learn
+the inverse of the global stiffness matrix, but the local Schur complement
+of each patch, as a function of the patch geometry. The network returns a
+low-rank-plus-shift factorization, which is SPD by construction and is
+evaluated once during the setup. The interface operator is not modified,
+so PCG still solves the original interface problem. Then, to deal with
+the directions that the network approximates poorly, we add two spectral
+corrections: a local one, acting on the worst generalized eigenvectors of
+each learned matrix, and a global one, acting on the extremal eigenvectors
+of the assembled preconditioned operator. Low-rank spectral corrections
+and deflation are classical tools for Krylov
+methods~\cite{nicolaides1987deflation,carpentieri2003class}; here they are
+used to complete a learned preconditioner, and they are additional to the
+primal coarse space of IETI-DP.
+
+The main contributions of the paper are the following.
+\begin{itemize}
+    \item A geometry-conditioned Transformer that maps the Greville points of
+          a patch to an SPD approximation of its local Schur complement
+          (Section~\ref{sec:method}).
+    \item A local spectral calibration and a global low-rank correction of the
+          learned preconditioner, together with simple arguments showing that
+          both preserve positivity (Section~\ref{sec:correction}).
+    \item A construction of the global correction that uses only applications
+          of the interface operator and of the preconditioner, based on pairs
+          of vectors that avoid any inverse or square root of the
+          preconditioner (Section~\ref{subsec:paired-ritz}).
+    \item A reformulation of the application of the exact interface operator
+          through precomputed local responses, and a numerical comparison with
+          scaled Dirichlet IETI-DP, global PCG and GMRES with symmetric
+          Gauss--Seidel, and a sparse direct solver, on a planar domain and on a
+          surface, with independent verification of every solution
+          (Section~\ref{sec:experiments}).
+\end{itemize}
+
+The paper is organized as follows. Section~\ref{sec:preliminaries} fixes the
+notation and recalls the discretization and IETI-DP.
+Section~\ref{sec:method} introduces the learned local model and its
+training, and Section~\ref{sec:correction} describes the two spectral
+corrections and the application of the interface operator.
+Section~\ref{sec:experiments} presents the numerical results, and
+Section~\ref{sec:conclusions} summarizes the conclusions and the
+limitations of the study.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% Section
@@ -221,7 +353,8 @@ The physical domain $\Omega \subset \R^{D}$ ($D \ge d$) is the image
 $\Omega = \gmap(\refdom)$ of a \emph{geometry map}
 $\gmap = \sum_{i=1}^{n} \vect{P}_i\, \Bref{i}{\vect{p}} \in
     [\Shat{\vect{p}}]^{D}$ with control points $\vect{P}_i \in \R^{D}$.
-We assume that the geometry map is invertible with full-rank Jacobian $J_{\gmap} = D\gmap$.
+We assume that the geometry map is one-to-one on the patch interior with
+full-rank Jacobian $J_{\gmap} = D\gmap$.
 For $D = d$ the domain is planar or volumetric; for $D > d$ it is a manifold
 (e.g.\ a surface in $\R^3$) and $\nabla_\Omega$ denotes the tangential gradient,
 which takes values in the tangent space $\operatorname{range}(J_{\gmap})$.  Writing
@@ -271,18 +404,20 @@ being the case $w_i \equiv 1$).
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Model problem and multipatch discretization} \label{subsec:model}
 
-As a model problem we take the scalar diffusion equation on an open, bounded,
-connected Lipschitz domain $\Omega \subset \R^{D}$ with $\partial\Omega =
+As a model problem we take the scalar diffusion equation on a bounded,
+connected Lipschitz domain, or on a regular open surface, $\Omega \subset \R^{D}$ with $\partial\Omega =
     \overline{\Gamma_D} \cup \overline{\Gamma_N}$, $\Gamma_D \cap \Gamma_N =
     \emptyset$. Given $\alpha \in L^\infty(\Omega)$ with $\alpha \ge \alpha_0 > 0$,
 $f \in L^2(\Omega)$ and boundary data $g_D, g_N$, we seek $u$ with
 \begin{equation}
-    -\nabla \cdot (\alpha \nabla u) = f \ \text{ in } \Omega,
+    -\nabla_\Omega \cdot (\alpha \nabla_\Omega u) = f \ \text{ in } \Omega,
     \qquad u = g_D \ \text{ on } \Gamma_D,
     \qquad \alpha\, \partial_n u = g_N \ \text{ on } \Gamma_N,
     \label{eq:poisson-strong}
 \end{equation}
-where $\partial_n$ is the outward normal derivative.
+where $\partial_n$ is the outward normal derivative (outward conormal
+derivative on a surface); in the weak-form expressions below, $\nabla$
+denotes $\nabla_\Omega$.
 The weak form reads: find $u \in V_{g_D} := \{ v \in H^1(\Omega) : v_{|\Gamma_D}
     = g_D \}$ such that
 \begin{equation}
@@ -305,7 +440,7 @@ $\Gamma_D \neq \emptyset$.
 We discretize on a non-overlapping multipatch decomposition into $\npatch$
 patches,
 \begin{equation}
-    \overline{\Omega} = \bigcup_{k=1}^{\npatch} \overline{\patchdom{}}_{k},
+    \overline{\Omega} = \bigcup_{k=1}^{\npatch} \overline{\patchdom{k}},
     \qquad \patchdom{k} \cap \patchdom{l} = \emptyset \ \text{ for } k,l = 1, \ldots, \npatch, \text{ and } k \neq l,
     \label{eq:multipatch}
 \end{equation}
@@ -315,10 +450,13 @@ is therefore applied patchwise: each patch carries its own reference space, with
 its own degrees $\vect{p}_k$ and knot vectors, and the local isogeometric space is
 \begin{equation}
     \Vloc{k} := \spann\bigl\{ \Bloc{k}{i} := \Bref{i}{\vect{p}_k} \circ
-    \gmapk{k}^{-1} \ \big|\ i = 1, \dots, n_k \bigr\},
+    \gmapk{k}^{-1} \ \big|\ i = 1, \dots, n_k \bigr\}.
     \label{eq:local-space}
 \end{equation}
-From Section~\ref{subsec:ieti} on,
+For rational patches, the reference B-splines are replaced by their NURBS
+counterparts; note that the discretization space may be refined
+independently of the geometry, so that the two need not share the same
+knot vectors. From Section~\ref{subsec:ieti} on,
 $\{\Bloc{k}{i}\}_{i=1}^{n_k}$ denotes this basis after strong elimination of the
 Dirichlet data on $\partial\patchdom{k} \cap \Gamma_D$.  Likewise, the mesh
 size~\eqref{eq:mesh-size} is defined patchwise, $h_k := \max_{\widehat{Q} \in
@@ -333,22 +471,26 @@ pair gives the \emph{conforming} global space $\Vglo := \{ v \in H^1(\Omega) : v
     \ k=1, \ldots, \npatch \}$.
 For $\npatch = 1$ this reduces to~\eqref{eq:isogeometric-space}.
 
-Dirichlet data are imposed strongly, so the trial and test spaces are the affine
-set $\Vglo \cap V_{g_D}$ and the subspace $\Vglo^0 := \Vglo \cap V_0$.  Setting
+Dirichlet data are imposed strongly. We take a discrete lifting
+$u_{D,h}\in\Vglo$, obtained by interpolating $g_D$ with the basis functions
+that do not vanish on $\Gamma_D$, and we look for $u_h = u_{D,h} + u_{0,h}$
+with $u_{0,h} \in \Vglo^0 := \Vglo \cap V_0$. Setting
 $N := \dim \Vglo^0$ and fixing a basis $\{\Bphy{i}{\vect{p}}\}_{i=1}^{N}$ of
 $\Vglo^0$, the
 Galerkin discretization of~\eqref{eq:weak-form} is the following linear system
 \begin{equation}
     \Aglo\, \uglo = \fglo, \qquad
     \Aglo_{ij} = a(\Bphy{j}{\vect{p}}, \Bphy{i}{\vect{p}}), \quad
-    \fglo_i = F(\Bphy{i}{\vect{p}}), \quad i, j = 1, \dots, N.
+    \fglo_i = F(\Bphy{i}{\vect{p}})-a(u_{D,h},\Bphy{i}{\vect{p}}), \quad i, j = 1, \dots, N,
     \label{eq:global-system}
 \end{equation}
-The matrix $\Aglo$ is symmetric positive definite (SPD) when $\Gamma_D \neq \emptyset$, but it becomes
+where $\uglo$ contains the coefficients of $u_{0,h}$.
+The matrix $\Aglo$ is symmetric positive definite (SPD) when $\Gamma_D$ has
+positive measure, but it becomes
 increasingly ill-conditioned under mesh refinement and
 degree elevation~\cite{gahalaut2019condition, sangalli2016isogeometric}, so that
 suitable preconditioners for Krylov methods have to be
-designed~\cite{van2003iterative}.
+designed~\cite{van2003iterative,saad2003iterative}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{The IETI-DP method} \label{subsec:ieti}
@@ -358,31 +500,35 @@ isogeometric counterpart of the FETI-DP family of non-overlapping domain
 decomposition methods~\cite{farhat1991method, toselli2004domain}.
 The patches of~\eqref{eq:multipatch} serve directly as subdomains, so no
 auxiliary mesh partitioning is required.
-A defining feature of IETI-DP is that \emph{all dominant computational
-    work is patch-local and parallelizable}: local stiffness assembly,
-Cholesky factorization of local augmented systems, and the per-iteration
-back-solves in the scaled Dirichlet preconditioner are each fully independent
-across patches \cite{kleiss2012ieti}. Only the coarse problem, of size $\nprim \times \nprim$ with $\nprim = O(K)$
-primal dofs, requires global communication.
+Most of the computational work is patch-local: the assembly of the local
+matrices, their factorization, and the local solves needed in every
+iteration are independent across patches~\cite{kleiss2012ieti}. The
+patches are coupled only through a small coarse problem, of size
+$\nprim\times\nprim$ with $\nprim=O(\npatch)$, and through the global
+vector operations of the Krylov method.
 
-\paragraph{Local problems and jump operator.}
+\paragraph{Local problems and jump operator}
 The IETI-DP discretization is defined over the \emph{broken} (non-conforming)
-space $\Vprod := \prod_{k=1}^{\npatch}
-    \Vloc{k} \supset \Vglo$. Each patch carries the local stiffness matrix and load vector
+space $\Vprod := \prod_{k=1}^{\npatch}\Vloc{k} \supset \Vglo$.
+With $a_k$ the restriction of the bilinear form $a$ to patch $k$, each patch
+carries the local stiffness matrix and load vector
 \begin{equation}
-    (\Aloc{k})_{ij} := \int_{\patchdom{k}} \alpha\, \nabla \Bloc{k}{j} \cdot
-    \nabla \Bloc{k}{i} \,\mathrm{d}\Omega, \qquad
-    (\floc{k})_{i} := \int_{\patchdom{k}} f \Bloc{k}{i} \,\mathrm{d}\Omega
-    + \int_{\Gamma_N \cap \partial\patchdom{k}} g_N \Bloc{k}{i} \,\mathrm{d}s,
+    \begin{aligned}
+        (\Aloc{k})_{ij} & := \int_{\patchdom{k}} \alpha\, \nabla \Bloc{k}{j} \cdot
+        \nabla \Bloc{k}{i} \,\mathrm{d}\Omega,                                     \\
+        (\floc{k})_{i}  & := \int_{\patchdom{k}} f \Bloc{k}{i} \,\mathrm{d}\Omega
+        + \int_{\Gamma_N \cap \partial\patchdom{k}} g_N \Bloc{k}{i} \,\mathrm{d}s
+        -a_k(u_{D,h},\Bloc{k}{i}),
+    \end{aligned}
     \label{eq:local-stiffness}
 \end{equation}
 with $i, j = 1, \dots, n_k$ and $k=1, \ldots, \npatch$, where $\{\Bloc{k}{i}\}_{i=1}^{n_k}$ is the basis of
 $\Vloc{k}$ after strong elimination of the Dirichlet data on
 $\partial\patchdom{k} \cap \Gamma_D$. Thus $\Aloc{k} \in \R^{n_k \times n_k}$ is
-symmetric positive semidefinite -- SPD exactly when
-$\partial\patchdom{k} \cap \Gamma_D \neq \emptyset$, and singular with the
-constants in its kernel otherwise (see the floating patches below) --
-and $\uloc{k} \in \R^{n_k}$ represents $u_k = \sum_i (\uloc{k})_i \Bloc{k}{i}$.
+symmetric positive semidefinite: it is SPD when the elimination of the
+Dirichlet data removes the constants, and singular with the
+constants in its kernel otherwise (see the floating patches below).
+The vector $\uloc{k} \in \R^{n_k}$ represents $u_k = \sum_i (\uloc{k})_i \Bloc{k}{i}$.
 Continuity across patch interfaces is enforced via Lagrange multipliers
 $\lagmult \in \R^{\Lambda}$. Introducing the signed Boolean \emph{jump matrices}
 $\Jloc{k} \in \R^{\Lambda \times n_k}$ and $\Jfull := (\Jloc{1}, \dots, \Jloc{\npatch})$,
@@ -407,11 +553,11 @@ multiplier $\lagmult \in \R^{\Lambda}$, gives the saddle-point system
     \label{eq:ieti-saddle}
 \end{equation}
 
-\paragraph{Primal constraints and Schur complement.}
+\paragraph{Primal constraints and Schur complement}
 The blocks $\Aloc{k}$ of floating patches ($\partial\patchdom{k} \cap \Gamma_D =
     \emptyset$) are singular. The dual-primal approach removes these singularities by selecting some \emph{primal}
 degrees of freedom (dof), usually corner values and/or interface averages, stacked as the
-rows of a constraint matrix $\Cloc{k} \in \R^{q_k \times n_k}$.
+rows of a constraint matrix $\Cloc{k} \in \R^{n_{\Pi,k} \times n_k}$.
 This regularizes the local blocks and introduces a global
 coarse subdomain $k = \npatch + 1$:
 \begin{equation}
@@ -431,8 +577,11 @@ coarse subdomain $k = \npatch + 1$:
 \end{equation}
 With $\nprim$ we indicate the number of primal degrees of freedom, and $\Psik{k} \in
     \R^{\nprim \times n_k}$ represents the energy-minimizing primal basis functions;
-see~\cite{kleiss2012ieti} for the explicit construction. Eliminating the
-$\uaug{k}$ leaves an SPD system for the multipliers alone,
+see~\cite{kleiss2012ieti} for the explicit construction. The local
+augmented matrices $\Aaug{k}$ are symmetric but indefinite, so they are
+factorized with a solver for symmetric indefinite (or general sparse)
+matrices rather than with a Cholesky factorization. Eliminating the
+$\uaug{k}$ leaves a system for the multipliers alone,
 \begin{equation}
     \Fschur \lagmult = \gschur,
     \quad
@@ -443,21 +592,36 @@ $\uaug{k}$ leaves an SPD system for the multipliers alone,
     \faug{k}.
     \label{eq:ieti-schur}
 \end{equation}
-The system is solved by conjugate gradient (CG), and $\uglo$ is
-recovered from $\lagmult$ by solving the coarse global problem in \eqref{eq:augmented-blocks}
-and then the local problems in parallel.
+The matrix $\Fschur$ is symmetric and positive semidefinite. If some
+continuity constraints are redundant (e.g.\ at points shared by more than
+two patches), $\Fschur$ has a nontrivial kernel; it is positive definite on
+$\mathcal U := (\ker \Fschur)^\perp$, and the right-hand side $\gschur$
+lies in $\operatorname{range}\Fschur=\mathcal U$~\cite{pechstein2013finite}.
+In the following, all positivity statements about operators acting on
+multipliers refer to $\mathcal U$. Note that $\ker\Jfull^\top \subseteq
+    \ker\Fschur$, since $\Jfull^\top\lagmult=\vect 0$ implies
+$\Jaug{k}^\top\lagmult=\vect 0$ for all $k=1,\dots,\npatch+1$.
+The system~\eqref{eq:ieti-schur} is solved by conjugate gradient (CG), and
+$\uglo$ is recovered from $\lagmult$ by solving the coarse problem
+in~\eqref{eq:augmented-blocks} and then the local problems in parallel.
 
-\paragraph{Scaled Dirichlet preconditioner.}
+\paragraph{Scaled Dirichlet preconditioner}
 The system~\eqref{eq:ieti-schur} is large and ill-conditioned, so CG is
 preconditioned by the scaled Dirichlet preconditioner~\cite{kleiss2012ieti,
     pechstein2013finite}
 \begin{equation}
     \Psd = \sum_{k=1}^{\npatch}
-    \Jskel{k}\, \Dmult{k}^{-1}\, \Sloc{k}\, \Dmult{k}^{-1}\, \Jskel{k}^{\top}.
+    \Jskel{k}\, \Dmult{k}^{-1}\, \Sloc{k}\, \Dmult{k}^{-1}\, \Jskel{k}^{\top}
+    = \sum_{k=1}^{\npatch} \JD{k}\, \Sloc{k}\, \JD{k}^{\top},
+    \qquad \JD{k} := \Jskel{k}\Dmult{k}^{-1}.
     \label{eq:scaled-dirichlet}
 \end{equation}
 Here $\Jskel{k}$ is the restriction of $\Jloc{k}$ to the skeleton dofs $\skel_k$
-(interfaces and Neumann boundary, complementary to the interior $I_k$).
+(the dofs on $\partial\patchdom{k}$ that are not eliminated by the Dirichlet
+condition, i.e.\ interfaces and Neumann boundary, complementary to the
+interior $I_k$); we denote by $\nskel{k} := |\skel_k|$ their number.
+Since the jumps only involve skeleton dofs, $\Jskel{k}$ contains all
+nonzero columns of $\Jloc{k}$.
 The diagonal matrix $\Dmult{k}$ is the multiplicity scaling, with
 $(\Dmult{k})_{jj} = \mathrm{mult}(j)$, where $\mathrm{mult}(j)$ counts the
 number of patches sharing dof $j$.
@@ -466,10 +630,26 @@ the skeleton. Partitioning $\Aloc{k}$ into interior and skeleton blocks,
 \begin{equation}
     \Sloc{k} = A^{(k)}_{\skel\skel}
     - A^{(k)}_{\skel I}\, \bigl(A^{(k)}_{II}\bigr)^{-1}\, A^{(k)}_{I\skel}
-    \ \in\ \R^{|\skel_k| \times |\skel_k|}.
+    \ \in\ \R^{\nskel{k} \times \nskel{k}}.
     \label{eq:local-schur}
 \end{equation}
-The overall method is summarized in Algorithm~\ref{alg:ieti-dp}.
+The matrix $\Sloc{k}$ is the discrete Dirichlet-to-Neumann map of the patch:
+given the values $\vect v$ on the skeleton, the interior values
+$-(A^{(k)}_{II})^{-1}A^{(k)}_{I\skel}\vect v$ define the discrete harmonic
+extension of $\vect v$, and $\Sloc{k}\vect v$ is the corresponding residual
+on the skeleton. For a fixed coefficient $\alpha$ and a fixed
+discretization, $\Sloc{k}$ therefore depends only on the geometry map
+$\gmapk{k}$. The overall method is summarized in Algorithm~\ref{alg:ieti-dp}.
+
+\nota{Perché il precondizionatore usa $S_k$ e non $S_k^{-1}$. Se $A_k$ è
+invertibile, il blocco di $A_k^{-1}$ relativo allo scheletro è esattamente
+$S_k^{-1}$ (formula dell'inversa a blocchi). Quindi, a meno dei vincoli
+primali, $F\approx\sum_k \widehat J_k S_k^{-1}\widehat J_k^\top$: $F$ si comporta
+come una somma di \emph{inverse} dei complementi di Schur. Un'``inversa
+approssimata'' di $F$ si ottiene allora sommando i complementi di Schur
+stessi, pesati con $D_k^{-1}$ per mediare tra le patch che condividono un dof:
+questo è $P_{\mathrm{SD}}$. Per questo la rete deve imparare $S_k$ (la mappa
+Dirichlet-to-Neumann, che dipende solo dalla geometria) e non la sua inversa.}
 
 \begin{algorithm}[t]
     \caption{IETI-DP solver for the model problem~\eqref{eq:poisson-strong}.}
@@ -486,7 +666,7 @@ The overall method is summarized in Algorithm~\ref{alg:ieti-dp}.
         \State form jump matrix $\Jloc{k}$ and primal constraints $\Cloc{k}$
         \State build augmented blocks $\Aaug{k}, \Jaug{k},
             \faug{k}$ \Comment{Eq.~\eqref{eq:augmented-blocks}}
-        \State factorize $\Aaug{k}$ \Comment{one Cholesky per patch; used in all CG steps}
+        \State factorize $\Aaug{k}$ \Comment{reused in all CG steps}
         \EndParFor
         \State assemble and factorize coarse blocks $\Aaug{\npatch+1},
             \Jaug{\npatch+1}, \faug{\npatch+1}$ \Comment{Eq.~\eqref{eq:augmented-blocks}}
@@ -509,188 +689,953 @@ The overall method is summarized in Algorithm~\ref{alg:ieti-dp}.
     \end{algorithmic}
 \end{algorithm}
 
-\begin{rmk}[Parallel structure and serial cost] \label{rmk:schur-cost}
-    Each preconditioned CG step applies $\Psd$ via $\npatch$ local
-    Schur-complement actions (Eq.~\eqref{eq:local-schur}), each requiring one
-    back-solve with the precomputed factorization of the \emph{interior} block
-    $A^{(k)}_{II}$; the factorization of the augmented block $\Aaug{k}$ is used
-    separately, in the applications of $\Fschur$ in~\eqref{eq:ieti-schur}.
-    These $\npatch$ actions are mutually independent and constitute the dominant
-    per-iteration cost~\cite[\S4.5]{kleiss2012ieti}.
-    For a banded local factorization of a $d=2$ tensor-product patch the
-    bandwidth is $O(p\,n_k^{1/2})$, so one back-solve costs $O(p\,n_k^{3/2})$ and
-    a serial CG step costs $O(\npatch\, p\,n_k^{3/2})$.
-    With $\npatch$ processors the per-step cost becomes independent of
-    $\npatch$, i.e.\ $O(p\,n_k^{3/2})$.
+\begin{rmk}[Cost of one iteration] \label{rmk:schur-cost}
+    Each preconditioned CG step applies $\Fschur$ once and $\Psd$ once.
+    Applying $\Fschur$ requires, for every patch, a solve with the
+    factorized augmented matrix $\Aaug{k}$, plus one coarse solve. Applying
+    $\Psd$ requires, for every patch, one action of $\Sloc{k}$,
+    i.e.\ a solve with the factorized \emph{interior} block $A^{(k)}_{II}$
+    in~\eqref{eq:local-schur}. Both kinds of local solves are independent
+    across patches. In this work the second kind is replaced by products
+    with small dense learned matrices (Section~\ref{sec:method}), while the
+    first is reorganized without changing $\Fschur$
+    (Section~\ref{subsec:trace-cache}).
 \end{rmk}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% Section: proposed method
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\section{Geometry-conditioned two-level neural IETI-DP}
+\section{A geometry-conditioned neural preconditioner}
 \label{sec:method}
 
+\subsection{Overview}
+\label{subsec:overview}
 
+We keep the exact interface operator $\Fschur$ and its primal coarse
+problem, and we only modify the preconditioner. Starting
+from~\eqref{eq:scaled-dirichlet}, we replace each exact Schur complement
+$\Sloc{k}$ with a matrix $\Mloc{k}\approx\Sloc{k}$ predicted by a neural
+network from the geometry of patch $k$ (Section~\ref{subsec:architecture}).
+This gives the \emph{neural base preconditioner}
+\begin{equation}
+    P_{\theta} := \sum_{k=1}^{\npatch} \JD{k}\, \Mloc{k}\, \JD{k}^{\top}.
+    \label{eq:neural-base}
+\end{equation}
+Since the network cannot be exact, we complete $P_\theta$ in two steps:
+\begin{enumerate}
+    \item a \emph{local calibration} replaces each $\Mloc{k}$ with a matrix
+          $\Mcal{k}$ that coincides with $\Sloc{k}$ on a few selected
+          directions (Section~\ref{subsec:local-calibration}); we denote by
+          $\Pzero := \sum_k \JD{k}\Mcal{k}\JD{k}^\top$ the resulting calibrated
+          base;
+    \item a \emph{global correction} adds a low-rank term that acts on the
+          extremal eigenvectors of the preconditioned operator $\Pzero\Fschur$
+          (Section~\ref{subsec:global-correction}).
+\end{enumerate}
+The final preconditioner has the form
+\begin{equation}
+    \Pq = \sum_{k=1}^{\npatch} \JD{k}\, \Mcal{k}\, \JD{k}^{\top}
+    + Z_q\, \Theta\, Z_q^{\top},
+    \label{eq:final-preconditioner}
+\end{equation}
+with $Z_q\in\R^{\Lambda\times q}$ and $\Theta\in\R^{q\times q}$ diagonal.
+All the matrices in~\eqref{eq:final-preconditioner} are computed during the
+setup and do not change during the PCG iterations, so $\Pq$ is a fixed
+linear operator. The design is guided by two requirements of PCG: the
+preconditioner must be SPD~\cite{saad2003iterative}, and its quality is
+measured by the spectrum of the preconditioned operator, not by the error of
+$\Mloc{k}$ on some test vectors. The first requirement is guaranteed by the
+following simple lemma, which we use for both $P_\theta$ and $\Pzero$.
+
+\begin{lemma}[Positivity of the assembled base]\label{lem:assembly}
+    If every local matrix $\Mloc{k}$ (or $\Mcal{k}$) is SPD, then the
+    corresponding assembled operator $\sum_k\JD{k}\Mloc{k}\JD{k}^\top$ is SPD
+    on $\mathcal U$.
+\end{lemma}
+\begin{proof}
+    For every $\vect x\in\R^\Lambda$,
+    $\vect x^\top\bigl(\sum_k\JD{k}\Mloc{k}\JD{k}^\top\bigr)\vect x
+        =\sum_k(\JD{k}^\top\vect x)^\top\Mloc{k}(\JD{k}^\top\vect x)\ge0$,
+    with equality only if $\JD{k}^\top\vect x=\vect 0$ for all $k$. Since
+    $\Dmult{k}$ is invertible and $\Jskel{k}$ contains all nonzero columns
+    of $\Jloc{k}$, this means $\Jfull^\top\vect x=\vect 0$, hence
+    $\vect x\in\ker\Fschur$. On $\mathcal U=(\ker\Fschur)^\perp$ this
+    implies $\vect x=\vect 0$.
+\end{proof}
+
+\nota{Perché insistiamo tanto su ``SPD e fisso''. La teoria di PCG
+    (ortogonalità dei residui, minimizzazione dell'errore in norma energia)
+    vale solo se il precondizionatore è una matrice SPD fissata. Se invece
+    chiamassimo la rete dentro ogni iterazione con il residuo come input,
+    otterremmo un operatore non lineare (o che cambia a ogni passo), e
+    servirebbero varianti ``flessibili'' di CG o GMRES~\cite{notay2000flexible},
+    più costose e meno robuste. Qui la rete viene valutata solo una volta, nel
+    setup, e produce una matrice: durante CG facciamo solo prodotti
+    matrice-vettore.}
+
+\subsection{Geometry descriptor and learned SPD model}
+\label{subsec:architecture}
+
+\paragraph{Geometry descriptor}
+For each free local basis function of patch $k$ (i.e.\ after the
+elimination of the Dirichlet dofs) we evaluate the geometry map at its
+Greville abscissa~\eqref{eq:greville}. The geometry descriptor of the patch
+is the ordered sequence
+\begin{equation}
+    \vect\zeta_k=\bigl\{(\vect x_{k,i},w_{k,i})\bigr\}_{i=1}^{n_k},
+    \qquad \vect x_{k,i}=\gmapk{k}(\vect\eta_i^{\rm Gr})\in\R^3,
+    \label{eq:descriptor}
+\end{equation}
+where $w_{k,i}>0$ is the weight of the corresponding rational basis function
+($w_{k,i}=1$ for B-splines) and the third coordinate is zero for planar
+domains. Each element of the sequence, which we call a \emph{token}, has
+therefore four entries. We use physical Greville points rather than the
+control points of the CAD map because they lie on the patch and are in
+one-to-one correspondence with the degrees of freedom of the
+discretization. The tokens are ordered as the tensor-product basis
+functions, so the position of a token in the sequence encodes the
+parametric location of the corresponding degree of freedom. Before
+entering the network the coordinates are normalized, either by a
+standardization with statistics computed on the training set, or patchwise,
+by centering each patch and dividing by its root-mean-square radius (which
+removes translations and uniform dilations, that do not change $\Sloc{k}$
+for the two-dimensional problems considered here); the normalization used
+by each model is part of the model.
+
+\paragraph{Architecture}
+A model is trained for fixed maximal sizes $N_{\max}\ge n_k$ (number of
+tokens) and $S_{\max}\ge\nskel{k}$ (number of skeleton dofs); shorter
+descriptors are padded with zeros. Since physical weights are positive, a
+zero weight identifies a padding token, which is masked in all attention
+layers. Each token is mapped to $\R^{\dv}$ by an affine embedding, and a
+sinusoidal positional encoding~\cite{vaswani2017attention} is added. A
+stack of Transformer encoder layers~\cite{vaswani2017attention}
+(self-attention among the tokens) then produces a latent representation of
+the patch geometry. To obtain one output vector per skeleton dof, $S_{\max}$
+learned query vectors attend to the encoded tokens through a
+cross-attention layer; a final linear map gives the matrix
+$\widehat Q_k\in\R^{S_{\max}\times\dv}$. We denote by
+$Q_k\in\R^{\nskel{k}\times\dv}$ its first $\nskel{k}$ rows, and we define
+the learned local matrix
+\begin{equation}
+    \Mloc{k}=\Mloc{\theta}(\vect\zeta_k)
+    := \dv^{-1/2}\,Q_k Q_k^\top+\varepsilon_\theta\, I_{\nskel{k}}
+    \ \in\R^{\nskel{k}\times\nskel{k}},
+    \qquad \varepsilon_\theta=\operatorname{softplus}(\widehat\varepsilon_\theta)>0,
+    \label{eq:learned-spd}
+\end{equation}
+where $\theta$ collects all the trainable parameters and
+$\widehat\varepsilon_\theta$ is a trainable scalar. Since $Q_kQ_k^\top$ is
+symmetric positive semidefinite and $\varepsilon_\theta>0$, $\Mloc{k}$ is SPD
+for every geometry, independently of the training. In all our models
+$\dv\ge S_{\max}$, so the factorization does not restrict the rank of
+$\Mloc{k}$. On floating patches $\Sloc{k}$ is singular (the constants are
+in its kernel), while $\Mloc{k}$ is not; this is not a problem for a
+preconditioner, see also Remark~\ref{rmk:equivalence}. By
+Lemma~\ref{lem:assembly}, the neural base~\eqref{eq:neural-base} is SPD on
+$\mathcal U$.
+
+\nota{Due idee della rete. (1) L'input ha lunghezza variabile ($n_k$ token)
+    ma l'output deve avere una riga per ogni dof dello scheletro: le $S_{\max}$
+    ``query'' apprese della cross-attention fanno esattamente questo, cioè ogni
+    query ``interroga'' la geometria codificata e produce la riga di $\widehat Q_k$
+    associata a uno slot dello scheletro (è lo stesso meccanismo del decoder dei
+    Transformer). (2) La forma $QQ^\top/\sqrt{d_v}+\varepsilon I$ garantisce che
+    $M_k$ sia SPD qualunque siano i pesi della rete: è una garanzia
+    strutturale, non qualcosa che si spera di ottenere con il training. Il
+    termine $\varepsilon I$ rende positiva anche la parte che la rete non vede
+    (per esempio il nucleo di $S_k$ sulle patch flottanti).}
+
+\paragraph{Evaluation and cost}
+The matrix $Q_k$ depends only on the geometry, so the network is evaluated
+once per patch during the setup (in batches over the patches), and the
+dense matrix $\Mloc{k}$ is stored. No network evaluation takes place inside
+PCG: each application of $\Mloc{k}$ is a dense matrix-vector product of
+cost $O(\nskel{k}^2)$, instead of a sparse solve with the interior block
+$A^{(k)}_{II}$. The capacities $N_{\max}$ and $S_{\max}$ depend on the
+degree and on the refinement level, because both $n_k$ and $\nskel{k}$
+change with the discretization. We therefore train one model for each
+discretization used in the experiments (Table~\ref{tab:models}) and we do
+not transfer models across discretizations.
+
+\subsection{Training data and loss function}
+\label{subsec:objectives}
+
+\paragraph{Data}
+The training patches are taken from the multipatch domains used in the
+experiments, and for some models also from their uniform subdivisions and
+from versions of the geometry stretched along one coordinate direction.
+For each training patch we assemble $\Aloc{k}$, factorize its interior
+block, and compute pairs $(\vect v,\Sloc{k}\vect v)$ for probe vectors
+$\vect v\in\R^{\nskel{k}}$ of three families: (i) samples of a Gaussian
+random field on the physical skeleton coordinates, with covariance
+$\exp(-\|\vect x_i-\vect x_j\|/\ell)$ and correlation length $\ell>0$;
+(ii) independent Gaussian vectors; (iii) the canonical vectors
+$\vect e_j$, $j=1,\dots,\nskel{k}$. The complete set (iii) determines
+$\Sloc{k}$ exactly, while (i) and (ii) sample typical actions. For some
+surface models we also add, as in active learning, linear combinations of
+the directions in which a previous model had the largest generalized error
+(see~\eqref{eq:local-calibration-spectrum} below).
+
+\paragraph{Loss function}
+All models are trained with the \emph{action loss}, which compares the
+learned and the exact actions on the probes,
+\begin{equation}
+    \mathcal L_A(\theta)=\frac1{N_{\rm train}}\sum_{i=1}^{N_{\rm train}}
+    \bigl\|\Mloc{\theta}(\vect\zeta_{k(i)})\,\vect v_i-\Sloc{k(i)}\vect v_i\bigr\|_2,
+    \label{eq:action-loss}
+\end{equation}
+where $N_{\rm train}$ is the number of training pairs and $k(i)$ the patch
+of the $i$-th pair. The pairs are split randomly into training, validation
+and test sets. The loss~\eqref{eq:action-loss} measures the error on
+typical actions, whereas the quality of $\Mloc{k}$ as a preconditioner
+depends on the relative error direction by direction
+(Remark~\ref{rmk:equivalence} below). We also tried to add to the loss
+terms acting directly on the generalized eigenvalues of
+$(\Sloc{k},\Mloc{k})$, but once the local calibration of
+Section~\ref{subsec:local-calibration} is applied this did not reduce the
+number of iterations, so we keep the simpler loss~\eqref{eq:action-loss}.
+All models are trained with
+AdamW~\cite{loshchilov2019decoupledweightdecayregularization} using the
+HyperNOs library~\cite{ghiotto2025hypernos}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%% Bibliography (Harvard notation)
+%% Section: corrections
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\clearpage
-\begin{thebibliography}{99}
-    \bibitem{george1973nested}
-    George, J.A., 1973. Nested dissection of a regular finite element mesh. SIAM Journal on Numerical Analysis, 10(2), pp.345--363.
+\section{Spectral corrections and application of the interface operator}
+\label{sec:correction}
 
-    \bibitem{hackbusch1994iterative}
-    Hackbusch, W., 1994. Iterative solution of large sparse systems of equations. Springer-Verlag, New York.
+We first explain why the generalized eigenvalues $\mu_{k,j}$ of the pair
+$(\Sloc{k},\Mloc{k})$, i.e.\ the solutions of
+$\Sloc{k}\vect v=\mu\,\Mloc{k}\vect v$, are the right measure of the
+quality of the learned matrices, and then describe the two corrections.
 
-    \bibitem{saad2003iterative}
-    Saad, Y., 2003. Iterative methods for sparse linear systems (2nd edn.). SIAM, Philadelphia.
+\begin{rmk}[Local quality and condition number]\label{rmk:equivalence}
+    Assume that there are constants $0<\beta_{\min}\le\beta_{\max}$ such that
+    $\beta_{\min}\,\vect t^\top\Sloc{k}\vect t\le
+        \vect t^\top\Mcal{k}\vect t\le\beta_{\max}\,\vect t^\top\Sloc{k}\vect t$
+    for all patches and all traces of the form $\vect t=\JD{k}^\top\vect x$.
+    Summing over the patches gives
+    $\beta_{\min}\Psd\preceq\Pzero\preceq\beta_{\max}\Psd$ on $\mathcal U$,
+    where $\preceq$ is the ordering of quadratic forms, and therefore
+    \begin{equation}
+        \cond(\Pzero\Fschur)\le\frac{\beta_{\max}}{\beta_{\min}}\,
+        \cond(\Psd\Fschur),
+        \label{eq:equivalence-bound}
+    \end{equation}
+    see e.g.~\cite{toselli2004domain} for this standard argument. The
+    best constants are bounded by the extreme generalized eigenvalues of
+    $(\Sloc{k},\Mcal{k})$ over the patches. On floating patches the upper
+    bound can only hold on the traces that actually occur; when the
+    corners are primal unknowns, as in all our experiments, these traces
+    vanish at the patch vertices and are therefore never nonzero constants.
+    We do not use~\eqref{eq:equivalence-bound} quantitatively, but it
+    motivates the use of the generalized eigenvalues in the local
+    calibration below.
+\end{rmk}
 
-    \bibitem{van2003iterative}
-    Van der Vorst, H.A., 2003. Iterative Krylov methods for large linear systems (No. 13). Cambridge University Press.
+\nota{Il messaggio del remark: se $M_k$ approssima $S_k$ ``a meno di un
+    fattore'' tra $\beta_{\min}$ e $\beta_{\max}$, allora il nuovo
+    precondizionatore è al massimo $\beta_{\max}/\beta_{\min}$ volte peggiore di
+    SD, che è già ottimo~\cite{schneckenleitner2020condition}. Quindi conta
+    l'errore \emph{relativo, direzione per direzione}, misurato dagli autovalori
+    generalizzati $\mu$, e non l'errore assoluto sulle sonde. Ho trasformato la
+    vecchia Proposizione in un remark senza dimostrazione dettagliata: è un
+    argomento standard e non lo usiamo per stime quantitative.}
 
-    \bibitem{kleiss2012ieti}
-    Kleiss, S.K., Pechstein, C., Jüttler, B. and Tomar, S., 2012. IETI–isogeometric tearing and interconnecting. Computer methods in applied mechanics and engineering, 247, pp.201-215.
+\subsection{Local spectral calibration}
+\label{subsec:local-calibration}
 
-    \bibitem{schneckenleitner2020condition}
-    Schneckenleitner, R. and Takacs, S., 2020. Condition number bounds for IETI-DP methods that are explicit in $h$ and $p$. Mathematical Models and Methods in Applied Sciences, 30(11), pp.2067--2103.
+Even an accurate model can miss a few local directions badly, and by
+Remark~\ref{rmk:equivalence} a single bad direction may dominate the
+condition number. During the setup we therefore compute the exact
+$\Sloc{k}$ (with $\nskel{k}$ solves with the interior block) and solve the
+dense generalized eigenvalue problem
+\begin{equation}
+    \Sloc{k}\vect v_{k,j}=\mu_{k,j}\Mloc{k}\vect v_{k,j},
+    \qquad \vect v_{k,i}^\top\Mloc{k}\vect v_{k,j}=\delta_{ij}.
+    \label{eq:local-calibration-spectrum}
+\end{equation}
+Among the positive eigenvalues we select at most $c$ with the largest
+$|\log\mu_{k,j}|$, i.e.\ the directions in which $\Mloc{k}$ over- or
+underestimates $\Sloc{k}$ the most; the zero eigenvalues of floating
+patches are never selected. Collecting the selected eigenvectors in
+$V_k$, we define
+\begin{equation}
+    \Mcal{k}=\Mloc{k}
+    +\Mloc{k}V_{k}
+    \operatorname{diag}(\mu_{k,j}-1)
+    V_{k}^\top \Mloc{k}.
+    \label{eq:local-calibration}
+\end{equation}
 
-    \bibitem{farhat1991method}
-    Farhat, C. and Roux, F.X., 1991. A method of finite element tearing and interconnecting and its parallel solution algorithm. International Journal for Numerical Methods in Engineering, 32(6), pp.1205-1227.
+\begin{prop}[Local calibration]\label{prop:local-spd}
+    The matrix $\Mcal{k}$ is SPD, and
+    $\Mcal{k}\vect v_{k,j}=\Sloc{k}\vect v_{k,j}$ for every selected
+    eigenvector.
+\end{prop}
+\begin{proof}
+    Since $V_k^\top\Mloc{k}\vect v_{k,j}=\vect e_j$ for a selected
+    $\vect v_{k,j}$, we get
+    $\Mcal{k}\vect v_{k,j}=\Mloc{k}\vect v_{k,j}+(\mu_{k,j}-1)\Mloc{k}\vect v_{k,j}
+        =\mu_{k,j}\Mloc{k}\vect v_{k,j}=\Sloc{k}\vect v_{k,j}$.
+    For positivity, let $Y=\Mloc{k}^{1/2}V_k$, which has orthonormal columns.
+    Then $\Mcal{k}=\Mloc{k}^{1/2}\bigl(I+Y\operatorname{diag}(\mu_{k,j}-1)Y^\top\bigr)\Mloc{k}^{1/2}$,
+    and the matrix in brackets has eigenvalues $\mu_{k,j}>0$ on the range of
+    $Y$ and $1$ on its orthogonal complement.
+\end{proof}
 
-    \bibitem{hofer2018dual}
-    Hofer, C. and Langer, U., 2017. Dual-primal isogeometric tearing and interconnecting solvers for multipatch dG-IgA equations. Computer Methods in Applied Mechanics and Engineering, 316, pp.2-21.
+\nota{Idea della calibrazione. Nella base $M_k$-ortonormale degli
+    autovettori generalizzati, $M_k$ diventa l'identità e $S_k$ diventa
+    $\operatorname{diag}(\mu_{k,j})$. La formula~\eqref{eq:local-calibration} sostituisce
+    semplicemente, in questa base, gli $1$ di $M_k$ con i $\mu_{k,j}$ esatti
+    nelle $c$ direzioni peggiori, e lascia invariato tutto il resto. Siccome i
+    $\mu$ scelti sono positivi, la matrice resta SPD. Attenzione al costo:
+    serve $S_k$ esatto, quindi nel setup facciamo comunque il lavoro locale
+    classico; il guadagno è solo nella fase di soluzione (vedi
+    Sezione~\ref{subsec:parallel}).}
 
-    \bibitem{pechstein2013finite}
-    Pechstein, C., 2013. Finite and boundary element tearing and interconnecting solvers for multiscale problems. Lecture Notes in Computational Science and Engineering, Vol. 90. Springer.
+The budget $c$ is fixed for each configuration and capped by the number of
+positive local modes; in a few configurations it is further limited to half
+of the positive modes (Table~\ref{tab:suite}). For $c=0$ we have
+$\Mcal{k}=\Mloc{k}$ and $\Pzero=P_\theta$. By Lemma~\ref{lem:assembly}, the
+calibrated base $\Pzero=\sum_k\JD{k}\Mcal{k}\JD{k}^\top$ is SPD on
+$\mathcal U$. The calibration moves exact local work into the setup: it
+requires $\Sloc{k}$ and a dense eigensolve of size $\nskel{k}$ for each
+patch, and this cost is included in the reported setup times.
 
-    \bibitem{wu2026dlhim}
-    Wu, Y., van Beek, J.W., Dolean, V. and Heinlein, A., 2026. Are Deep Learning Based Hybrid PDE Solvers Reliable? Why Training Paradigms and Update Strategies Matter. arXiv preprint arXiv:2602.06842.
+\subsection{Global spectral correction}
+\label{subsec:global-correction}
 
-    \bibitem{Lynch1964}
-    Lynch, R.E., Rice, J.R. and Thomas, D.H., 1964. Direct solution of partial difference equations by tensor product methods. Numerische Mathematik, 6(1), pp.185-199.
+The convergence of PCG depends on the eigenvalues of the preconditioned
+operator $\Pzero\Fschur$~\cite{saad2003iterative}. These are the
+eigenvalues $\nu_j>0$ of the generalized problem
+\begin{equation}
+    \Fschur\vect z_j=\nu_j\Pzero^{-1}\vect z_j,
+    \qquad \vect z_i^\top\Pzero^{-1}\vect z_j=\delta_{ij},
+    \label{eq:global-eigen}
+\end{equation}
+where the eigenvectors are orthonormal in the inner product induced by
+$\Pzero^{-1}$ (we never form $\Pzero^{-1}$; it only appears in the
+analysis). Given $q$ selected eigenpairs, we collect the eigenvectors in
+$Z_q\in\R^{\Lambda\times q}$ and define
+\begin{equation}
+    \Pq=\Pzero+Z_q\,\Theta\,Z_q^\top,
+    \qquad \Theta=\operatorname{diag}(\theta_j),\quad \theta_j=\nu_j^{-1}-1.
+    \label{eq:global-update}
+\end{equation}
+The weights $\theta_j$ are negative for $\nu_j>1$ and positive for
+$\nu_j<1$. The correction belongs to the family of spectral two-level
+preconditioners~\cite{carpentieri2003class} and is related to
+deflation~\cite{nicolaides1987deflation}; it is additional to the primal
+coarse space of IETI-DP.
 
-    \bibitem{de2011geopdes}
-    De Falco, C., Reali, A. and Vázquez, R., 2011. GeoPDEs: a research tool for isogeometric analysis of PDEs. Advances in Engineering Software, 42(12), pp.1020-1034.
+\begin{prop}[Global correction]\label{prop:global-spd}
+    Let $\Pzero$ be SPD on $\mathcal U$, and let $Z_q$ satisfy
+    $Z_q^\top\Pzero^{-1}Z_q=I$ with $\nu_j>0$. Then $\Pq$ is SPD on
+    $\mathcal U$. If, in addition, the columns of $Z_q$ are exact
+    eigenvectors in~\eqref{eq:global-eigen}, then $\Pq\Fschur\vect z_j=\vect z_j$
+    for the selected eigenvectors, and $\Pq\Fschur\vect z_i=\nu_i\vect z_i$ for
+    all the other eigenvectors.
+\end{prop}
+\begin{proof}
+    Let $Y=\Pzero^{-1/2}Z_q$, which has orthonormal columns. Then
+    $\Pq=\Pzero^{1/2}(I+Y\Theta Y^\top)\Pzero^{1/2}$, and $I+Y\Theta Y^\top$
+    has eigenvalues $1+\theta_j=\nu_j^{-1}>0$ on the range of $Y$ and $1$ on
+    its complement. For the second statement, \eqref{eq:global-eigen} and
+    the $\Pzero^{-1}$-orthonormality give
+    $Z_q^\top\Fschur\vect z_i=\nu_i Z_q^\top\Pzero^{-1}\vect z_i$, which is
+    $\nu_i\vect e_j$ if $\vect z_i$ is the $j$-th selected eigenvector and
+    zero otherwise. Hence
+    $\Pq\Fschur\vect z_j=\nu_j\vect z_j+\theta_j\nu_j\vect z_j=\vect z_j$ for the
+    selected eigenvectors and $\Pq\Fschur\vect z_i=\Pzero\Fschur\vect z_i=\nu_i\vect z_i$
+    for the others.
+\end{proof}
 
-    \bibitem{de1978practical}
-    De Boor, C. and De Boor, C., 1978. A practical guide to splines (Vol. 27, p. 325). New York: springer.
+We select the eigenpairs with the largest $|\log\nu_j|$, i.e.\ the
+eigenvalues farthest from one on both ends of the spectrum. By
+Proposition~\ref{prop:global-spd}, these eigenvalues are moved to one
+while all the others are unchanged, so the condition number of the
+preconditioned operator decreases. Each application of the correction
+costs two thin products with $Z_q$, i.e.\ $O(\Lambda q)$ operations.
 
-    \bibitem{fanaskov2023spectral}
-    Fanaskov, V.S. and Oseledets, I.V., 2023, December. Spectral neural operators. In Doklady Mathematics (Vol. 108, No. Suppl 2, pp. S226-S232). Moscow: Pleiades Publishing.
+\nota{Intuizione della correzione globale. Il numero di iterazioni di PCG
+dipende dal rapporto tra autovalore massimo e minimo di $P_0F$ (e da come
+sono distribuiti). Se pochi autovalori sono ``isolati'' agli estremi, basta
+spostarli tutti a $1$ per ridurre molto il condizionamento effettivo. La
+Proposizione~\ref{prop:global-spd} dice che l'aggiornamento di rango $q$ fa
+esattamente questo, senza toccare gli altri autovalori. Il punto delicato è
+che servono gli autovettori di $P_0F$, che non conosciamo: li approssimiamo
+nella sezione successiva. I pesi $\theta_j$ possono essere negativi, ma la
+positività non dipende dal segno dei pesi: dipende dalla normalizzazione
+$Z_q^\top P_0^{-1}Z_q=I$.}
 
-    \bibitem{montardini2025isogeometric}
-    Montardini, M., Takacs, S. and Tani, M., 2025. The Isogeometric Fast Fourier-based Diagonalization method. arXiv preprint arXiv:2512.20269.
+\subsection{Computing the global correction with paired block Krylov vectors}
+\label{subsec:paired-ritz}
 
-    \bibitem{cottrell2009isogeometric}
-    Cottrell, J.A., Hughes, T.J. and Bazilevs, Y., 2009. Isogeometric analysis: toward integration of CAD and FEA. John Wiley $\&$ Sons.
+In practice the eigenvectors in~\eqref{eq:global-eigen} are not available,
+and we approximate them by Ritz vectors~\cite{parlett1998symmetric}. A
+direct approach would require the inner product induced by $\Pzero^{-1}$,
+or the symmetric operator $\Pzero^{1/2}\Fschur\Pzero^{1/2}$, which are both
+expensive. We avoid this with the following simple observation: if we store
+together with a block $Z$ the block $W$ such that
+\begin{equation}
+    Z=\Pzero W,
+    \label{eq:paired-basis}
+\end{equation}
+then $Z^\top\Pzero^{-1}Z=Z^\top W$, so all the $\Pzero^{-1}$-inner products
+are available without applying $\Pzero^{-1}$. We call $(Z,W)$ a
+\emph{paired} basis, and we say that it is normalized if $Z^\top W=I$.
 
-    \bibitem{adler2010geometry}
-    Adler, R.J., 2010. The geometry of random fields. Society for Industrial and Applied Mathematics.
+\paragraph{Block Krylov search}
+We start from a random block $W^{(0)}$ with $b$ columns, compute
+$Z^{(0)}=\Pzero W^{(0)}$, and normalize the pair using the eigendecomposition
+of the small Gram matrix $(Z^{(0)})^\top W^{(0)}$. If $Z^{\rm last}$ denotes
+the last block added to the basis, a Krylov step applies the two operators
+in turn,
+\begin{equation}
+    W^{\rm new}=\Fschur Z^{\rm last},\qquad
+    Z^{\rm new}=\Pzero W^{\rm new},
+    \label{eq:paired-step}
+\end{equation}
+so that~\eqref{eq:paired-basis} is preserved. The new pair is orthogonalized
+against all the previous blocks in the $\Pzero^{-1}$-inner product,
+subtracting the same combination from $Z^{\rm new}$ and $W^{\rm new}$ (two
+passes, for numerical stability), and it is normalized; numerically
+dependent directions are discarded. The columns of $Z$ then span the block
+Krylov space generated by $\Pzero\Fschur$ from $\Pzero W^{(0)}$, which
+approximates well the extremal eigenvectors at both ends of the
+spectrum~\cite{golub2013matrix,halko2011finding}. We stop when the
+retained space reaches a prescribed dimension $n_s$ or a maximal depth.
+In finite precision the relations $Z=\Pzero W$ and $Z^\top W=I$ can be
+lost, especially when the Krylov space is close to breakdown. At the end of
+the search we therefore recompute $Z=\Pzero W$ for the whole basis and
+normalize it again; if the normalization cannot be restored to a small
+tolerance, the correction is discarded and $\Pzero$ is used.
 
-    \bibitem{saad1993flexible}
-    Saad, Y., 1993. A flexible inner-outer preconditioned GMRES algorithm. SIAM Journal on Scientific Computing, 14(2), pp.461-469.
+\paragraph{Rayleigh--Ritz step and selection}
+With the normalized pair $(Z,W)$ we compute the small symmetric matrix and
+its eigenpairs,
+\begin{equation}
+    T=Z^\top\Fschur Z,\qquad T\vect a_j=\widehat\nu_j\vect a_j,
+    \qquad (\widehat{\vect z}_j,\widehat{\vect w}_j)
+    =(Z\vect a_j,W\vect a_j).
+    \label{eq:paired-ritz}
+\end{equation}
+The Ritz vectors $\widehat{\vect z}_j$ are $\Pzero^{-1}$-orthonormal, since
+$\widehat{\vect z}_i^\top\Pzero^{-1}\widehat{\vect z}_j=\vect a_i^\top Z^\top W\vect a_j=\delta_{ij}$.
+The accuracy of a Ritz pair is measured by its residual and relative
+residual,
+\begin{equation}
+    \vect r_j=\Fschur\widehat{\vect z}_j-\widehat\nu_j\widehat{\vect w}_j,
+    \qquad
+    \rho_j=\frac{\bigl(\vect r_j^\top\Pzero\vect r_j\bigr)^{1/2}}{\widehat\nu_j},
+    \label{eq:ritz-certificate}
+\end{equation}
+where $\vect r_j=\vect 0$ exactly when $(\widehat\nu_j,\widehat{\vect z}_j)$
+is an eigenpair of~\eqref{eq:global-eigen}. We keep the Ritz pairs with
+$\widehat\nu_j$ above a small positive threshold and $\rho_j\le\rho_{\max}$,
+order them by decreasing $|\log\widehat\nu_j|$, and use at most $q_{\rm req}$
+of them in~\eqref{eq:global-update}, with $\nu_j$ replaced by
+$\widehat\nu_j$. The number $q$ of accepted pairs can be smaller than the
+requested rank $q_{\rm req}$, and even zero. Ritz vectors are only
+approximate eigenvectors, so the exact replacement of
+Proposition~\ref{prop:global-spd} does not hold for them, and an
+inaccurate Ritz vector could even slow down PCG; this is why we only accept
+pairs with a small residual. Positivity, on the other hand, only needs the
+normalization, and we check it with the following bound, which also
+covers a basis that is not perfectly normalized.
 
-    \bibitem{ghiotto2025hypernos}
-    Ghiotto, M., 2025. HyperNOs: automated and parallel library for neural operators research. Bollettino dell'Unione Matematica Italiana, pp.1-35.
+\begin{prop}[A positivity check]\label{prop:gram-check}
+    Let $Z=\Pzero W$, $\Theta=\operatorname{diag}(\theta_j)$,
+    $g:=\max_i\sum_j|(Z^\top W)_{ij}|$ and
+    $m:=1+\min\bigl(0,\min_j\theta_j\bigr)\,g$.
+    If $m>0$, then $\Pzero+Z\Theta Z^\top$ is SPD on $\mathcal U$.
+\end{prop}
+\begin{proof}
+    Let $Y=\Pzero^{-1/2}Z$, so that $Y^\top Y=Z^\top W$ and, by the
+    Gershgorin theorem, $\|Y\|_2^2=\|Z^\top W\|_2\le g$. If
+    $\theta_{\min}:=\min_j\theta_j<0$, then
+    $I+Y\Theta Y^\top\succeq I+\theta_{\min}YY^\top\succeq(1+\theta_{\min}g)I=mI$;
+    otherwise $I+Y\Theta Y^\top\succeq I$. The claim follows by congruence
+    with $\Pzero^{1/2}$.
+\end{proof}
 
-    \bibitem{srivastava2014dropout}
-    Srivastava, N., Hinton, G., Krizhevsky, A., Sutskever, I. and Salakhutdinov, R., 2014. Dropout: a simple way to prevent neural networks from overfitting. The journal of machine learning research, 15(1), pp.1929-1958.
+After the selection we evaluate $m$ for the selected pairs and verify the
+relation $Z_q=\Pzero W_q$ with one additional application of $\Pzero$; both
+checks are satisfied in all the reported runs. The whole construction uses
+only applications of $\Fschur$ and $\Pzero$ to blocks of vectors and dense
+operations with matrices of size $n_s$: neither $\Fschur^{-1}$ nor
+$\Pzero^{1/2}$ is ever computed. The values of $n_s$, $b$, the depth and
+$\rho_{\max}$ used in the experiments are given in
+Section~\ref{subsec:protocol}.
 
-    \bibitem{math10214014}
-    Cui, C., Jiang, K., Liu, Y. and Shu, S., 2022. Fourier neural solver for large sparse linear algebraic systems. Mathematics, 10(21), p.4014.
+\nota{Il ``trucco delle coppie''. Per ortogonalizzare nel prodotto scalare
+$\langle x,y\rangle_{P_0^{-1}}=x^\top P_0^{-1}y$ servirebbe $P_0^{-1}$, che non
+abbiamo (abbiamo solo l'azione di $P_0$). Ma se ogni vettore $z$ lo
+generiamo come $z=P_0w$, allora $\langle z,z'\rangle_{P_0^{-1}}=z^\top w'$: basta
+portarsi dietro anche $w$. Il passo di Krylov mantiene automaticamente la
+coppia, perché da $z$ calcoliamo $w^{\rm new}=Fz$ e poi $z^{\rm new}=P_0w^{\rm
+    new}$. Il resto è il classico Rayleigh--Ritz: si proietta il problema
+agli autovalori sullo spazio di Krylov, si risolve un problema piccolo
+denso, e si tengono solo i vettori di Ritz con residuo piccolo (per
+quelli l'autovalore di Ritz è vicino a un vero
+autovalore~\cite{parlett1998symmetric}). La Proposizione~\ref{prop:gram-check}
+è solo un controllo di sicurezza: usando Gershgorin sulla piccola matrice
+$Z^\top W$ garantisce la positività anche se la normalizzazione è un po'
+rovinata dagli errori di arrotondamento. Ho tolto dal testo le soglie
+numeriche ($10^{-8}$, $10^{-10}$, quattro passate, QR con pivoting\dots):
+sono dettagli di implementazione, documentati nel codice.}
 
-    \bibitem{vaswani2017attention}
-    Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A.N., Kaiser, Ł. and Polosukhin, I., 2017. Attention is all you need. Advances in neural information processing systems, 30.
+\subsection{Exact application of the interface operator}
+\label{subsec:trace-cache}
 
-    \bibitem{he2016identity}
-    He, K., Zhang, X., Ren, S. and Sun, J., 2016, September. Identity mappings in deep residual networks. In European conference on computer vision (pp. 630-645). Cham: Springer International Publishing.
+The operator $\Fschur$ is not approximated, but its application can be
+reorganized. In~\eqref{eq:ieti-schur}, the matrix $\Jaug{k}$ has only a few
+nonzero columns: the coordinates of $\Aaug{k}$ that carry Lagrange
+multipliers (for $k\le\npatch$) or that are coupled to them through the
+primal basis (for $k=\npatch+1$). Let $t_k$ be their number and let
+$E_k$ be the matrix that selects them, so that
+$\Jaug{k}=\Jtr{k}E_k^\top$ with $\Jtr{k}:=\Jaug{k}E_k\in\R^{\Lambda\times t_k}$.
+Substituting into~\eqref{eq:ieti-schur} gives the identity
+\begin{equation}
+    \Fschur=\sum_{k=1}^{\npatch+1}\Jtr{k}\,R_k\,\Jtr{k}^\top,
+    \qquad R_k:=E_k^\top\Aaug{k}^{-1}E_k\in\R^{t_k\times t_k},
+    \label{eq:trace-cached-F}
+\end{equation}
+where the last term is present only if there are primal dofs. During the
+setup, $R_k$ is computed with $t_k$ solves with the factorized $\Aaug{k}$
+(one for each selected coordinate) and stored as a dense symmetric
+matrix. Each application of $\Fschur$ then requires dense products with the
+matrices $R_k$ instead of sparse local solves, at the price of a storage
+of $O(\sum_k t_k^2)$ numbers. Since~\eqref{eq:trace-cached-F} is an identity,
+the operator, its kernel and the solution of~\eqref{eq:ieti-schur} are
+unchanged. The full local solves are still used to reconstruct the
+solution from the multipliers (Algorithm~\ref{alg:ieti-dp}).
 
-    \bibitem{he2016deep}
-    He, K., Zhang, X., Ren, S. and Sun, J., 2016. Deep residual learning for image recognition. In Proceedings of the IEEE conference on computer vision and pattern recognition (pp. 770-778).
+The same reorganization can be applied to the scaled Dirichlet
+preconditioner, by storing the dense matrices $\Sloc{k}$. In the
+experiments we therefore also report a scaled Dirichlet preconditioner
+with the same precomputed local operators, in order to separate the effect
+of the learned preconditioner from the effect of the precomputation
+(Section~\ref{subsec:parallel}).
 
-    \bibitem{kahana2023geometry}
-    Kahana, A., Zhang, E., Goswami, S., Karniadakis, G., Ranade, R. and Pathak, J., 2023. On the geometry transferability of the hybrid iterative numerical solver for differential equations. Computational Mechanics, 72(3), pp.471-484.
+\nota{Perché~\eqref{eq:trace-cached-F} è esatta: $\widetilde J_k$ ``tocca'' solo
+poche coordinate locali (quelle sull'interfaccia con un moltiplicatore), quindi
+di $\widetilde A_k^{-1}$ serve solo il blocco relativo a quelle coordinate.
+Questo blocco $R_k$ è essenzialmente $S_k^{-1}$ (con i vincoli primali)
+ristretto ai dof con moltiplicatori: lo calcoliamo una volta nel setup e poi
+facciamo solo prodotti densi piccoli. È la ragione principale per cui la
+nostra applicazione di $F$ è molto più veloce di quella standard di G+Smo:
+non è un merito della rete, ed è per questo che riportiamo anche SD con le
+stesse cache.}
 
-    \bibitem{kopanivcakova2025deeponet}
-    Kopaničáková, A. and Karniadakis, G.E., 2025. Deeponet based preconditioning strategies for solving parametric linear systems of equations. SIAM Journal on Scientific Computing, 47(1), pp.C151-C181.
+\paragraph{Parallel application}
+In the solve phase, both $\Fschur$ and $\Pq$ are applied in parallel over
+the patches: each thread computes the local products for a group of
+patches, and the local contributions are then summed into the multiplier
+vector, row by row and always in the same order, so that the result does
+not depend on the scheduling. The low-rank term of~\eqref{eq:final-preconditioner}
+is evaluated in the same parallel loop. These are implementation choices
+for fixed linear operators: they change neither the PCG iteration nor the
+positivity results above.
 
-    \bibitem{brenner2008mathematical}
-    Brenner, S.C. and Scott, L.R., 2008. The mathematical theory of finite element methods. New York, NY: Springer New York.
+The complete setup and application of the preconditioner are summarized in
+Algorithm~\ref{alg:hybrid}.
 
-    \bibitem{sampath2010parallel}
-    Sampath, R.S. and Biros, G., 2010. A parallel geometric multigrid method for finite elements on octree meshes. SIAM Journal on Scientific Computing, 32(3), pp.1361-1392.
+\begin{algorithm}[t]
+    \caption{Setup and application of the corrected neural preconditioner.}
+    \label{alg:hybrid}
+    \begin{algorithmic}[1]
+        \Require exact operator $\Fschur$, scaled jumps $\JD{k}$, descriptors $\vect\zeta_k$,
+        trained model, local budget $c$, requested rank $q_{\rm req}$, Krylov parameters
+        \Statex \textbf{Setup}
+        \For{$k=1,\ldots,\npatch$}
+        \State evaluate the network and store $\Mloc{k}$ \Comment{Eq.~\eqref{eq:learned-spd}}
+        \State compute $\Sloc{k}$ and calibrate at most $c$ modes, giving $\Mcal{k}$ \Comment{Eq.~\eqref{eq:local-calibration}}
+        \EndFor
+        \State compute and store $R_k$, $k=1,\dots,\npatch+1$ \Comment{Eq.~\eqref{eq:trace-cached-F}}
+        \State $\Pzero\gets\sum_k \JD{k}\Mcal{k}\JD{k}^\top$
+        \State build the paired block Krylov basis $(Z,W)$ with $\Fschur$ and $\Pzero$ \Comment{Eq.~\eqref{eq:paired-step}}
+        \State compute the Ritz pairs and select at most $q_{\rm req}$ of them \Comment{Eqs.~\eqref{eq:paired-ritz}--\eqref{eq:ritz-certificate}}
+        \State check positivity (Proposition~\ref{prop:gram-check}); store $Z_q$ and $\Theta=\operatorname{diag}(\widehat\nu_j^{-1}-1)$
+        \Statex \textbf{Each application in PCG}
+        \State given $\vect y\in\R^\Lambda$, return $\Pzero\vect y+Z_q\,\Theta\,Z_q^\top\vect y$
+    \end{algorithmic}
+\end{algorithm}
 
-    \bibitem{lee2025hybrid}
-    Lee, Y., Florencio, F.L., Pathak, J. and Karniadakis, G.E., 2025. Hybrid Iterative Solvers with Geometry-Aware Neural Preconditioners for Parametric PDEs. arXiv preprint arXiv:2512.14596.
+\paragraph{Setup cost}
+The setup is more expensive than for the scaled Dirichlet preconditioner:
+it includes the network evaluation, the exact matrices $\Sloc{k}$ and the
+local eigensolves for the calibration, the matrices $R_k$, and the Krylov
+search, which stores two blocks of size $\Lambda\times n_s$ and requires
+the dense Rayleigh--Ritz step. The stored correction requires
+$O(\Lambda q)$ memory. We report these costs separately in
+Section~\ref{subsec:setup}.
 
-    \bibitem{chen1995universal}
-    Chen, T. and Chen, H., 1995. Universal approximation to nonlinear operators by neural networks with arbitrary activation functions and its application to dynamical systems. IEEE transactions on neural networks, 6(4), pp.911-920.
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% Section: experiments
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Numerical experiments}\label{sec:experiments}
 
-    \bibitem{hughes2005isogeometric}
-    Hughes, T.J., Cottrell, J.A. and Bazilevs, Y., 2005. Isogeometric analysis: CAD, finite elements, NURBS, exact geometry and mesh refinement. Computer methods in applied mechanics and engineering, 194(39-41), pp.4135-4195.
+\subsection{Test problems, discretization and solvers}\label{subsec:protocol}
 
-    \bibitem{hendrycks2016gaussian}
-    Hendrycks, D. and Gimpel, K., 2016. Gaussian error linear units (gelus). arXiv preprint arXiv:1606.08415.
+\paragraph{Geometries}
+We consider two geometries with intrinsic dimension two
+(Figure~\ref{fig:domains}). The Yeti footprint is a planar B-spline
+multipatch domain with 21 patches. The teapot consists of 32 NURBS surface
+patches in $\R^3$; on it we solve the Laplace--Beltrami problem, not a
+three-dimensional volume problem. With $G_k:=J_{\gmapk{k}}^\top J_{\gmapk{k}}$
+the metric tensor of patch $k$, by~\eqref{eq:tangential-gradient} the local
+bilinear form reads
+\begin{equation}
+    a_k(u,v)=\int_{\refdom}
+    (\nabla_{\vect\eta}\widehat u)^\top G_k^{-1}
+    (\nabla_{\vect\eta}\widehat v)\,\alpha\sqrt{\det G_k}\,\mathrm d\vect\eta,
+    \label{eq:surface-bilinear}
+\end{equation}
+which is the usual pullback of the tangential-gradient
+form~\cite{dede2015isogeometric,dziuk2013finite}; for the planar domain it
+reduces to the standard one.
 
-    \bibitem{watanabe2023tree}
-    Watanabe, S., 2023. Tree-structured parzen estimator: Understanding its algorithm components and their roles for better empirical performance. arXiv preprint arXiv:2304.11127.
+\begin{figure}[t]
+    \centering
+    \begin{subfigure}[c]{.46\textwidth}
+        \centering\includegraphics[width=.78\textwidth]{fig_yeti.pdf}
+        \caption{Planar Yeti, 21 native patches.}
+    \end{subfigure}\hfill
+    \begin{subfigure}[c]{.46\textwidth}
+        \includegraphics[width=\textwidth]{fig_teapot.png}
+        \caption{Teapot surface, 32 native patches.}
+    \end{subfigure}
+    \caption{Reference geometries. Both have intrinsic dimension two.}
+    \label{fig:domains}
+\end{figure}
 
-    \bibitem{bergstra2015hyperopt}
-    Bergstra, J., Komer, B., Eliasmith, C., Yamins, D. and Cox, D.D., 2015. Hyperopt: a python library for model selection and hyperparameter optimization. Computational Science $\&$ Discovery, 8(1), p.014008.
+\paragraph{Data and discretization}
+In all tests $\alpha=1$, $f=2\sin(x)\cos(y)$, and the Dirichlet condition
+$u=\sin(x)\cos(y)$ is imposed on the whole boundary ($\Gamma_N=\emptyset$).
+On the planar domain, $\sin(x)\cos(y)$ is the exact solution; on the
+surface it only defines the boundary data. Starting from the basis of the
+geometry, we set the degree to $p$ in every direction (keeping the
+multiplicity of the interior knots) and perform $r$ uniform refinements.
+Then, in every patch and direction with fewer elements than the maximum
+over the multipatch, we bisect the knot spans until all patches have the
+same number of elements per direction. This gives fully matching
+interfaces and local problems of similar size. The corners are the primal
+dofs. With patch subdivision level $s$, every patch is split into four
+patches $s$ times, so that the Yeti has $21\cdot4^s$ and the teapot
+$32\cdot4^s$ patches. At $(p,r)=(2,2)$ and $s=0$ the number of multipliers
+is $\Lambda=384$ on the Yeti and $\Lambda=256$ on the teapot. On the native
+Yeti all patch vertices lie on the Dirichlet boundary, so there are no
+primal unknowns and no floating patches; the teapot has 22 primal unknowns.
 
-    \bibitem{li2020massivelyparallelhyperparametertuning}
-    Li, L., Jamieson, K., Rostamizadeh, A., Gonina, E., Ben-Tzur, J., Hardt, M., Recht, B. and Talwalkar, A., 2020. A system for massively parallel hyperparameter tuning. Proceedings of machine learning and systems, 2, pp.230-246.
+\paragraph{Solvers}
+We compare the proposed preconditioner, denoted N+G (neural base, local
+calibration and global correction), with five other solvers for the same
+discrete problem:
+\begin{itemize}
+    \item IETI-DP with unpreconditioned CG on~\eqref{eq:ieti-schur} (None);
+    \item IETI-DP with the scaled Dirichlet preconditioner (SD);
+    \item PCG on the global system~\eqref{eq:global-system} with symmetric
+          Gauss--Seidel (SGS);
+    \item restarted GMRES(50) on~\eqref{eq:global-system} with SGS as right
+          preconditioner;
+    \item a sparse direct $LDL^\top$ factorization of~\eqref{eq:global-system}.
+\end{itemize}
+Writing $\Aglo=L+\Delta+L^\top$, with $\Delta$ diagonal and $L$ strictly lower
+triangular, one forward and one backward Gauss--Seidel sweep give
+$P_{\rm SGS}=(\Delta+L)^{-\top}\Delta(\Delta+L)^{-1}$, which is SPD and
+therefore suitable for PCG~\cite{saad2003iterative,barrett1994templates}.
+The None and SD solvers use the standard implementation of the interface
+operator and of the preconditioner in G+Smo~\cite{mantzaflaris2020overview},
+while N+G uses the precomputed responses~\eqref{eq:trace-cached-F}. The
+global and interface methods solve systems of different size, so their
+iteration counts are not comparable; the common measure is the time to
+solve the same discrete problem.
 
-    \bibitem{loshchilov2019decoupledweightdecayregularization}
-    Loshchilov, I. and Hutter, F., 2017. Decoupled weight decay regularization. arXiv preprint arXiv:1711.05101.
+\paragraph{Parameters of the neural preconditioner}
+The local budget $c$, the requested rank $q_{\rm req}$ and the accepted rank
+$q$ are reported in Table~\ref{tab:suite}. The requested rank is at most
+about $0.3\Lambda$, and the dimension of the Krylov search space is
+$n_s=\min(\lfloor\Lambda/2\rfloor,\,q_{\rm req}+192)$. The Krylov search
+uses blocks of $b=\max(4,\lceil n_s/11\rceil)$ columns, at most eleven
+blocks, a fixed random seed, and the residual tolerance $\rho_{\max}=0.2$.
+These values were chosen in preliminary runs on the same configurations
+and frozen before the final measurements.
 
-    \bibitem{sangalli2016isogeometric}
-    Sangalli, G. and Tani, M., 2016. Isogeometric preconditioners based on fast solvers for the Sylvester equation. SIAM Journal on Scientific Computing, 38(6), pp.A3644-A3671.
+\paragraph{Implementation and timing}
+The implementation is based on G+Smo with OpenMP parallelization; the
+networks are evaluated with ONNX Runtime in single precision, on the GPU
+and only during the setup, while all solver arithmetic is in double
+precision on the CPU. The measurements use an AMD Ryzen~5 7600 processor
+with six physical cores, and all methods run with six OpenMP threads pinned
+to distinct cores. Every iterative method uses the same seeded random
+initial vector within each algebraic system, the relative residual
+tolerance $10^{-8}$, and at most 1000 iterations. Each method is run once
+without timing and then 100 times, and we report the mean wall-clock solve
+time. The solve time includes all the operations of the Krylov method
+(applications of the operator and of the preconditioner, including the
+low-rank correction, and vector operations); assembly, factorizations,
+network evaluation, calibration, precomputed responses and the Krylov
+search are part of the setup, which is reported separately. For the
+direct solver, the solve time is the forward and backward substitution
+with a factorization computed in the setup. Note that the SGS sweeps and
+the triangular substitutions are sequential, so not all methods use all
+six cores; we compare these specific implementations, not the best possible
+parallel version of each method.
 
-    \bibitem{gahalaut2019condition}
-    Gahalaut, K.P., Tomar, S.K. and Douglas, C., 2014. Condition number estimates for matrices arising in NURBS based isogeometric discretizations of elliptic partial differential equations. arXiv preprint arXiv:1406.6808.
+\nota{Discrepanze col codice che ho corretto in questa sezione: (a) prima si
+    diceva che ``le misure finali usano matrici locali dense sia per le matrici
+    apprese che per quelle esatte'', ma SD (e None) usano l'implementazione
+    standard di G+Smo (\texttt{--VanillaControls}): le matrici esatte dense compaiono
+    solo nel controllo SD con cache (\texttt{--MatchedTraceControl}); (b)
+    ``element counts are equalized as specified in the experiment runner'' era
+    vago: ora è descritta la procedura di \texttt{makeBenchBasis} (modalità
+    \texttt{global}); (c) ho tolto la frase ``all reported configurations have
+    $\Lambda>16$'': serviva solo a dire che con \texttt{--GlobalSpectralCorrectionMethod
+        auto} il codice usa sempre la costruzione matrix-free a coppie (la variante
+    ``exact'' con radice quadrata densa è solo per $\Lambda\le16$). Ho anche
+    scritto esplicitamente che $c$ e $q_{\rm req}$ sono stati scelti su queste
+    stesse configurazioni: è onesto e un revisore lo chiederebbe comunque.}
 
-    \bibitem{trottenberg2000multigrid}
-    Trottenberg, U., Oosterlee, C.W. and Schuller, A., 2001. Multigrid methods. Academic press.
+\subsection{Independent verification}\label{subsec:verification}
 
-    \bibitem{toselli2004domain}
-    Toselli, A. and Widlund, O., 2004. Domain decomposition methods-algorithms and theory (Vol. 34). Springer Science $\&$ Business Media.
+A small residual of the interface problem alone does not verify the whole
+solver, so for every configuration and every interface method we
+reconstruct the solution and compare it with an independent sparse direct
+solution of the global system~\eqref{eq:global-system}. We compute the true
+residual of~\eqref{eq:ieti-schur}, the relative global residual
+$\|\Aglo\uglo-\fglo\|_2/\|\fglo\|_2$, the relative difference from the
+direct solution, and the largest mismatch between the copies of a shared
+dof on different patches, normalized by $\max(1,\|\uglo\|_\infty)$. These
+checks are performed after the timings. Over all the configurations, the
+largest global residual and relative solution difference are
+$\MaxGlobalResidual$ and $\MaxSolutionDifference$, and the largest
+continuity defect is $\MaxContinuityDefect$. On the teapot, some patches
+meet at a collapsed pole, where distinct local corners correspond to the
+same global primal unknown; there all distinct local constraints must be
+kept. With this treatment the reconstructed solutions agree with the
+direct one, so the global and interface solvers solve the same discrete
+problem.
 
-    \bibitem{lu2021learning}
-    Lu, L., Jin, P., Pang, G., Zhang, Z. and Karniadakis, G.E., 2021. Learning nonlinear operators via DeepONet based on the universal approximation theorem of operators. Nature machine intelligence, 3(3), pp.218-229.
+\subsection{Trained models}\label{subsec:training-protocol}
 
-    \bibitem{li2021fourier}
-    Li, Z., Kovachki, N., Azizzadenesheli, K., Liu, B., Bhattacharya, K., Stuart, A. and Anandkumar, A., 2020. Fourier neural operator for parametric partial differential equations. arXiv preprint arXiv:2010.08895.
+Table~\ref{tab:models} lists the models used in the experiments. All share
+the structure of Section~\ref{subsec:architecture} and are trained with the
+action loss~\eqref{eq:action-loss}, but they differ in capacity, latent
+dimension, number of layers and training data. For each
+configuration we use the model that gave the best verified solver
+performance among the available compatible models. The training data
+include patches of the evaluation domains, so these experiments assess the
+deployment on the geometries of interest and not the generalization to
+unseen geometry families.
 
-    \bibitem{rahaman2019spectral}
-    Rahaman, N., Baratin, A., Arpit, D., Draxler, F., Lin, M., Hamprecht, F., Bengio, Y. and Courville, A., 2019, May. On the spectral bias of neural networks. In International conference on machine learning (pp. 5301-5310). PMLR.
+\nota{Questo punto è importante per un revisore: i modelli sono scelti in
+    base alle prestazioni del solver sulle stesse configurazioni di test, e i
+    dati di training contengono le patch dei domini di test. È corretto dirlo
+    chiaramente (come facciamo) e non presentarlo come un risultato di
+    generalizzazione.}
 
-    \bibitem{tielen2020pmultigrid}
-    Tielen, R.P.W.M., Möller, M., Göddeke, D. and Vuik, C., 2020. p-multigrid methods and their comparison to h-multigrid methods within Isogeometric Analysis. Computer Methods in Applied Mechanics and Engineering, 372, p.113347.
+\begin{table}[t]
+    \centering\small
+    \caption{Models used in the experiments. Y and T denote Yeti and teapot,
+        $p$ the degree, $r$ the refinement level and $s$ the patch subdivision
+        level. $N_{\max}$ is the maximal number of tokens, $S_{\max}$ the
+        maximal skeleton dimension and $\dv$ the latent dimension.}
+    \label{tab:models}\input{table_models.tex}
+\end{table}
 
-    \bibitem{donatelli2015robust}
-    Donatelli, M., Garoni, C., Manni, C., Serra-Capizzano, S. and Speleers, H., 2015. Robust and optimal multi-iterative techniques for IgA Galerkin linear systems. Computer Methods in Applied Mechanics and Engineering, 284, pp.230--264.
+\subsection{Results for degree, refinement and number of patches}\label{subsec:suite}
 
-    \bibitem{hofreither2017robust}
-    Hofreither, C. and Takacs, S., 2017. Robust multigrid for isogeometric analysis based on stable splittings of spline spaces. SIAM Journal on Numerical Analysis, 55(4), pp.2004--2024.
+Table~\ref{tab:suite} reports all sixteen configurations, which cover
+degrees one to four, refinement levels one to three, and up to 336 patches
+on the Yeti and 512 on the teapot; Figure~\ref{fig:suite} shows the same
+data graphically. N+G needs fewer iterations than SD in $\IterationWins$ of
+the sixteen cases and has a lower mean solve time in all $\TimeWins$ cases.
+The ratio between the solve times of SD and N+G ranges from
+$\BaselineSpeedupMin$ to $\BaselineSpeedupMax$, and exceeds ten in
+\TenfoldWins{} configurations. The only case in which N+G needs more
+iterations than SD is the most subdivided Yeti, where no global correction
+is used ($q_{\rm req}=0$).
 
-    \bibitem{dede2015isogeometric}
-    Dedè, L. and Quarteroni, A., 2015. Isogeometric analysis for second order partial differential equations on surfaces. Computer Methods in Applied Mechanics and Engineering, 284, pp.807--834.
+Compared with the global solvers, N+G is faster than PCG and GMRES with SGS
+in \GlobalPCGWins{} and \GlobalGMRESWins{} of the sixteen cases,
+respectively. The sparse direct back-substitution is a strong competitor:
+N+G is faster in \DirectWins{} cases, namely all Yeti configurations except
+the most subdivided one and the teapot at $(p,r)=(2,3)$ and $(4,2)$, while
+the direct solver is faster on the other teapot configurations, which are
+small.
+Figure~\ref{fig:convergence} shows the residual histories for the
+reference discretization $(p,r)=(2,2)$; all methods solve the same
+interface equation, so the differences are only due to the preconditioner.
 
-    \bibitem{dziuk2013finite}
-    Dziuk, G. and Elliott, C.M., 2013. Finite element methods for surface PDEs. Acta Numerica, 22, pp.289--396.
+\begin{table}[t]
+    \centering\footnotesize
+    \caption{All sixteen configurations, six threads, 100 repetitions,
+    tolerance $10^{-8}$, setup excluded. Entries are mean solve time [ms] /
+    number of iterations. $N_{\rm dof}$ is the dimension of the global system
+    and $\Lambda$ the number of multipliers. The budget column lists
+    $c/q_{\rm req}/q$ for N+G; a star means that the local calibration is
+    limited to half of the positive local modes, and $q_{\rm req}=0$ means
+    that no global correction is used. Y and T denote Yeti and teapot.
+    GMRES uses restart length 50; a dash denotes the direct solver. All
+    methods converge and pass the checks of Section~\ref{subsec:verification}.}
+    \label{tab:suite}\resizebox{\textwidth}{!}{\input{table_suite.tex}}
+\end{table}
+\begin{figure}[t]
+    \centering\includegraphics[width=\textwidth]{fig_suite.pdf}
+    \caption{Mean solve time and number of iterations for the
+        configurations of Table~\ref{tab:suite} (six threads, 100 repetitions,
+        setup excluded), on a logarithmic time axis. Global and interface
+        iteration counts refer to different linear systems.}
+    \label{fig:suite}
+\end{figure}
 
-    \bibitem{moller2026iganet}
-    Möller, M., Obermair, G., Singer, I., Gollmann, C., Reali, A. and Elgeti, S., 2026. IGANets: Isogeometric analysis networks and their applications to linear structural analysis problems. Engineering with Computers, 42(3), p.102.
+\begin{figure}[t]
+    \centering\includegraphics[width=\textwidth]{fig_convergence.pdf}
+    \caption{Relative residual histories of the interface methods at
+        $(p,r)=(2,2)$ (last of the 100 runs, six threads, tolerance $10^{-8}$).}
+    \label{fig:convergence}
+\end{figure}
+\FloatBarrier
 
-    \bibitem{karniadakis2025nonlinearprec}
-    Lee, Y., Liu, S., Darbon, J. and Karniadakis, G.E., 2025. A Neural-Operator Preconditioned Newton Method for Accelerated Nonlinear Solvers. arXiv preprint arXiv:2511.08811.
+\subsection{Where does the speedup come from?}
+\label{subsec:parallel}
 
-    \bibitem{karniadakis2025nspod}
-    Levrero-Florencio, F., Lee, Y., Pathak, J. and Karniadakis, G.E., 2026. NSPOD: acceleratingthe convergence ofKrylov-based iterative linearsolvers via approximated PODs. arXiv preprint arXiv:2605.07828.
+The speedup of N+G with respect to the standard SD combines two effects:
+the better preconditioner (fewer iterations), and the cheaper application
+of $\Fschur$ and of the preconditioner thanks to the precomputed dense
+local operators of Section~\ref{subsec:trace-cache}. To separate them, we
+also ran SD with the same precomputed responses $R_k$ and with dense
+matrices $\Sloc{k}$. With respect to this SD with precomputed operators, the
+ratio of solve times is between $\MatchedSDMin$ and $\MatchedSDMax$, and N+G
+is faster in \MatchedTimeWins{} of the sixteen cases. Therefore, most of the
+large factors with respect to the standard SD come from the precomputation,
+and the learned preconditioner with its corrections gives a further, more
+moderate, gain on most configurations. Table~\ref{tab:reference} reports
+the variability of the measurements at the reference discretization;
+these solves take a fraction of a millisecond, so small differences should
+be interpreted together with the standard deviation.
 
-\end{thebibliography}
-% \printbibliography
+The variation of the number of patches in Table~\ref{tab:suite} changes
+also the size of the problem, so it is not a strong-scaling study; global
+vector operations, the coarse problem and the memory bandwidth limit the
+parallel efficiency. We did not study distributed-memory parallelism.
+
+\nota{Questa è la sezione che un revisore leggerà con più attenzione. Il
+    fattore $\times 10$--$\times 100$ rispetto a SD standard viene soprattutto dalle
+    cache dense di $F$ (e di $S_k$); rispetto a SD con le stesse cache il
+    guadagno è tra $0.97$ e $2.93$. Va detto chiaramente, come facciamo. Due
+    domande prevedibili: (1) ``visto che la calibrazione calcola comunque $S_k$
+    esatto, cosa aggiunge la rete?'' --- la risposta onesta è che il guadagno
+    nella fase di soluzione viene dal minor numero di iterazioni, cioè dalla
+    combinazione base neurale + correzioni; (2) ``e SD con la stessa correzione
+    globale?'' --- nell'ablation del 4 settembre (\texttt{latex\_resume}), sulla
+    teiera SD + correzione globale batteva tutte le configurazioni neurali,
+    mentre sullo Yeti il filtro sui residui di Ritz accettava 0 modi per SD.
+    Conviene preparare una risposta (o aggiungere quella riga) prima
+    dell'invio.}
+
+\begin{table}[t]
+    \centering\small
+    \caption{Reference discretization $(p,r)=(2,2)$, six threads, 100
+        repetitions, setup excluded. Entries are mean $\pm$ standard
+        deviation of the solve time [ms] / number of iterations.}
+    \label{tab:reference}\input{table_reference.tex}
+\end{table}
+\FloatBarrier
+
+\subsection{Setup cost}\label{subsec:setup}
+
+The faster solve phase has a setup cost. Table~\ref{tab:setup} separates the
+setup shared by all IETI-DP methods from the setup specific to each method;
+for N+G the latter includes the model loading, the network evaluation, the
+calibration, the precomputed responses and the global correction. When the
+same operators are reused for several right-hand sides, a simple estimate
+of the number of solves needed to recover the additional setup with respect
+to SD is
+\begin{equation}
+    n_{\rm BE}=\frac{\max(0,\,t_{\rm setup,N}-t_{\rm setup,SD})}
+    {t_{\rm solve,SD}-t_{\rm solve,N}}.
+    \label{eq:break-even}
+\end{equation}
+This estimate excludes the offline data generation and training, and it is
+not a measured multiple right-hand side study. The values in
+Table~\ref{tab:setup} range from about ten to more than one thousand
+solves: the method pays off when many systems with the same operator have
+to be solved, and the larger problems reach the break-even point earlier.
+
+\begin{table}[htbp]
+    \centering\small
+    \caption{Setup times, measured once per configuration with six threads.
+        The global SGS and direct columns include the assembly of the global
+        system; for the IETI-DP methods we separate the shared setup from the
+        method-specific one. The trace storage is the memory of the
+        precomputed responses $R_k$, including the primal one; it does not
+        include the learned matrices and the Ritz vectors. The SGS setup is
+        shared by PCG and GMRES. $n_{\rm BE}$ uses the solve times of
+        Table~\ref{tab:suite}. Training and verification are excluded.}
+    \label{tab:setup}\resizebox{\textwidth}{!}{\input{table_setup.tex}}
+\end{table}
+
+\paragraph{Reproducibility}
+The archive accompanying the paper contains the solver commands, the
+trained models, the hardware and thread settings, the convergence
+histories and the verification records. All tables and figures are
+generated from the recorded results by a deterministic script.
+
+\FloatBarrier
+\section{Conclusions}\label{sec:conclusions}
+
+We have shown that the local Schur complements in the scaled Dirichlet
+preconditioner of IETI-DP can be replaced by SPD matrices predicted by a
+Transformer from the geometry of the patches. A local calibration and a
+global low-rank correction complete the learned preconditioner where it is
+inaccurate, and both preserve positivity. The global correction is computed
+by a block Krylov method on pairs of vectors, which only needs applications
+of the interface operator and of the preconditioner. The interface
+operator is never approximated, so PCG solves the original interface
+problem.
+
+On sixteen configurations of a planar domain and of a surface, with
+independent verification of every solution, the proposed preconditioner
+needs fewer iterations than scaled Dirichlet in almost all cases and is
+always faster in the solve phase. It is also faster than global PCG and
+GMRES with symmetric Gauss--Seidel in all cases, while a sparse direct
+back-substitution remains faster on the small surface problems. A
+comparison with scaled Dirichlet using the same precomputed local operators
+shows that a large part of the speedup comes from this precomputation, and
+that the learned preconditioner with its corrections gives an additional
+but more moderate gain.
+
+The study has several limitations. The setup is substantially more
+expensive than for scaled Dirichlet, because the calibration needs the
+exact local Schur complements and the global correction needs a Krylov
+search. The experiments concern constant-coefficient scalar diffusion on
+two-dimensional manifolds with matching patches, use one trained model per
+discretization, and use geometries that are also part of the training
+data. They do not show mesh-independent convergence, nor transfer to unseen
+geometry families, coefficient jumps or three-dimensional volumes, and they
+are limited to shared-memory parallelism. Natural next steps are tests on
+unseen and larger geometries, volumetric problems, and many right-hand
+sides, which would better exploit the setup cost.
+
+\section*{Declaration of generative AI and AI-assisted technologies in the manuscript preparation process}
+During the preparation of this work the authors used OpenAI Codex (GPT-6,
+OpenAI) and Claude (Anthropic) to assist with the organization and drafting
+of the manuscript, the reproducibility scripts, and the numerical
+verification. The numerical results were produced by the numerical solvers
+described in the paper, and the figures were generated from their recorded
+outputs. After using these tools, the authors reviewed and edited the
+content as needed and take full responsibility for the content of the
+publication.
+
+\nota{Controlla i nomi e le versioni degli strumenti nella dichiarazione:
+    ho aggiunto Claude perché questa revisione del testo è stata fatta con
+    Claude.}
+
+\bibliographystyle{elsarticle-num}
+\bibliography{references}
 
 \end{document}
