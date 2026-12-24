@@ -1,0 +1,4 @@
+interface:
+  display_name: "Preconditioner Experiments"
+  short_description: "Run reproducible IETI preconditioner studies"
+  default_prompt: "Use $preconditioner-experiments to design, run, validate, and report a reproducible solver-level preconditioner study."
