@@ -6,8 +6,10 @@
     --SplitPatches to subdivide it further), this computes the exact
     local Dirichlet Schur complement S_k (via gsScaledDirichletPrec, reusing
     gsIetiMapper only to find each patch's skeleton dofs -- no global IETI
-    solve, no primal system), draws Gaussian-random-field probe vectors v on
-    the skeleton, and writes (geometry, v, S_k*v) triples to a single CSV.
+    solve, no primal system), draws configurable GRF/IID/canonical-basis probe
+    vectors v on the skeleton, and writes (geometry, v, S_k*v) triples to a
+    single CSV.  The `rich` profile guarantees a complete basis sweep before
+    adding stochastic probes.
 
     Author(s): M. Ghiotto
 */
@@ -62,6 +64,7 @@ int main(int argc, char *argv[])
     std::string geometry("domain2d/yeti_mp2.xml");
     index_t splitPatches = 0;
     real_t stretchGeometry = 1;
+    real_t scaleY = 1;
     index_t refinements = 2;
     index_t degree = 2;
     std::string squareDiscr("global");
@@ -69,6 +72,13 @@ int main(int argc, char *argv[])
     index_t numSamples = 20000;
     index_t seed = 0;
     std::string probeType("grf");
+    real_t grfLength = 0.005;
+    real_t grfSigma = 1.0;
+    real_t grfJitter = 1e-10;
+    bool normalizeProbes = false;
+    index_t geometryId = 0;
+    index_t paddingLocal = 0;
+    index_t paddingSkeleton = 0;
     std::string out("yeti_dataset.csv");
     bool plot = false;
     index_t plotPatch = 0;
@@ -79,13 +89,21 @@ int main(int argc, char *argv[])
     cmd.addString("g", "Geometry",           "Geometry file", geometry);
     cmd.addInt   ("",  "SplitPatches",       "Split every patch that many times in 2^d patches", splitPatches);
     cmd.addReal  ("",  "StretchGeometry",    "Stretch geometry in x-direction by the given factor", stretchGeometry);
+    cmd.addReal  ("",  "ScaleY",             "Scale geometry in y-direction by the given factor", scaleY);
     cmd.addInt   ("r", "Refinements",        "Number of uniform h-refinement steps", refinements);
     cmd.addInt   ("p", "Degree",             "Degree of the B-spline discretization space", degree);
     cmd.addString("",  "SquareDiscretization","Element equalisation: off (native, patches differ) | global (all patches identical)", squareDiscr);
     cmd.addString("b", "BoundaryConditions", "Boundary conditions (only 'd' supported)", boundaryConditions);
     cmd.addInt   ("n", "NumSamples",         "Total number of probe/target samples across all patches", numSamples);
     cmd.addInt   ("",  "seed",               "RNG seed", seed);
-    cmd.addString("",  "probeType",          "Probe distribution: 'grf' (Gaussian random field, default) | 'iid' (i.i.d. standard normal)", probeType);
+    cmd.addString("",  "probeType",          "Probe distribution: grf | iid | basis | mixed | rich (full basis, then grf/iid)", probeType);
+    cmd.addReal  ("",  "grfLength",          "Physical correlation length in exp(-distance/length)", grfLength);
+    cmd.addReal  ("",  "grfSigma",           "Gaussian-random-field standard deviation", grfSigma);
+    cmd.addReal  ("",  "grfJitter",          "Relative diagonal jitter for duplicate/near-duplicate GRF coordinates", grfJitter);
+    cmd.addSwitch("",  "normalizeProbes",    "Normalize every probe to unit Euclidean norm", normalizeProbes);
+    cmd.addInt   ("",  "geometryId",          "Geometry-family identifier stored in the CSV", geometryId);
+    cmd.addInt   ("",  "PaddingLocal",        "Minimum number of geometry-token slots in the CSV", paddingLocal);
+    cmd.addInt   ("",  "PaddingSkeleton",     "Minimum number of skeleton input/output slots in the CSV", paddingSkeleton);
     cmd.addString("o", "out",                "Output CSV path", out);
     cmd.addSwitch(     "plot",               "Write one (patch, sample) probe/target pair to ParaView", plot);
     cmd.addInt   ("",  "plotPatch",          "Patch index to plot (requires --plot)", plotPatch);
@@ -93,10 +111,27 @@ int main(int argc, char *argv[])
 
     try { cmd.getValues(argc,argv); } catch (int rv) { return rv; }
 
-    if (probeType != "grf" && probeType != "iid")
+    if (probeType != "grf" && probeType != "iid"
+        && probeType != "basis" && probeType != "mixed" && probeType != "rich")
     {
         gsInfo << "Invalid --probeType '" << probeType
-               << "'. Use 'grf' (Gaussian random field) or 'iid' (i.i.d. standard normal).\n";
+               << "'. Use grf, iid, basis, mixed, or rich.\n";
+        return EXIT_FAILURE;
+    }
+    if (grfLength <= 0 || grfSigma <= 0 || grfJitter < 0
+        || stretchGeometry <= 0 || scaleY <= 0)
+    {
+        gsInfo << "GRF length/sigma and geometry scales must be positive; jitter must be non-negative.\n";
+        return EXIT_FAILURE;
+    }
+    if (geometryId < 0 || paddingLocal < 0 || paddingSkeleton < 0)
+    {
+        gsInfo << "--geometryId, --PaddingLocal and --PaddingSkeleton must be non-negative.\n";
+        return EXIT_FAILURE;
+    }
+    if (numSamples < 1)
+    {
+        gsInfo << "--NumSamples must be positive.\n";
         return EXIT_FAILURE;
     }
 
@@ -141,6 +176,12 @@ int main(int argc, char *argv[])
         gsInfo << "and stretch it... " << std::flush;
         for (size_t i=0; i!=mp.nPatches(); ++i)
             const_cast<gsGeometry<>&>(mp[i]).scale(stretchGeometry,0);
+    }
+    if (scaleY!=1)
+    {
+        gsInfo << "and scale y... " << std::flush;
+        for (size_t i=0; i!=mp.nPatches(); ++i)
+            const_cast<gsGeometry<>&>(mp[i]).scale(scaleY,1);
     }
 
     // --SquareDiscretization global (default) makes every patch's raw basis
@@ -243,7 +284,9 @@ int main(int argc, char *argv[])
                 pd.zeta(i,0) = phys(0,j);
                 pd.zeta(i,1) = (phys.rows() > 1) ? phys(1,j) : 0.0;
                 pd.zeta(i,2) = (phys.rows() > 2) ? phys(2,j) : 0.0;
-                pd.zeta(i,3) = 1.0; // NURBS weight; yeti is a plain B-spline domain
+                pd.zeta(i,3) = mb[k].isRational()
+                             ? mb[k].weights()(j, 0)
+                             : 1.0;
             }
         }
 
@@ -283,6 +326,7 @@ int main(int argc, char *argv[])
     {
         gsMatrix<> dirichlet; // (n_skeleton x n_samples_k): probe vectors v
         gsMatrix<> output;    // (n_skeleton x n_samples_k): targets S_k * v
+        std::vector<index_t> family; // 0=GRF, 1=IID, 2=canonical basis
     };
 
     std::vector<SampleData> samples(nPatches);
@@ -290,11 +334,8 @@ int main(int argc, char *argv[])
     std::mt19937_64 rng(static_cast<std::uint64_t>(seed));
     std::normal_distribution<real_t> normal(0.0, 1.0);
 
-    const bool useGRF = (probeType == "grf");
-
-    const real_t sigma   = 1.0;
-    const real_t d_param = 0.05;
-    const real_t lambda  = 2.0 * d_param * d_param;
+    const bool useGRF = (probeType == "grf" || probeType == "mixed"
+                      || probeType == "rich");
 
     const index_t base = numSamples / nPatches;
     const index_t rem  = numSamples % nPatches;
@@ -304,6 +345,10 @@ int main(int argc, char *argv[])
         const std::vector<index_t> & skel = patches[k].skeletonDofs;
         const index_t ns = skel.size();
         const index_t nSamplesK = base + (k < rem ? 1 : 0);
+        GISMO_ENSURE(probeType != "rich" || nSamplesK >= ns,
+            "The rich profile needs at least one sample per skeleton mode on "
+            "every patch. Patch " << k << " needs " << ns << " but received "
+            << nSamplesK << ". Increase --NumSamples.");
 
         gsMatrix<> L;  // Cholesky factor for GRF; unused for i.i.d.
         if (useGRF)
@@ -320,9 +365,10 @@ int main(int argc, char *argv[])
                     const real_t yb = patches[k].zeta(skel[b],1);
                     const real_t zb = patches[k].zeta(skel[b],2);
                     const real_t dist = std::sqrt( (xa-xb)*(xa-xb) + (ya-yb)*(ya-yb) + (za-zb)*(za-zb) );
-                    cov(a,b) = sigma*sigma*std::exp(-dist/lambda);
+                    cov(a,b) = grfSigma*grfSigma*std::exp(-dist/grfLength);
                 }
             }
+            cov.diagonal().array() += grfJitter * grfSigma * grfSigma;
             auto llt = cov.llt();
             GISMO_ENSURE(llt.info() == gsEigen::Success,
                 "GRF covariance matrix is not positive definite for patch " << k);
@@ -332,21 +378,41 @@ int main(int argc, char *argv[])
         SampleData & sd = samples[k];
         sd.dirichlet.resize(ns, nSamplesK);
         sd.output.resize(ns, nSamplesK);
+        sd.family.resize(static_cast<size_t>(nSamplesK));
 
         for (index_t s = 0; s < nSamplesK; ++s)
         {
             gsMatrix<> v(ns,1);
-            if (useGRF)
+            index_t family;
+            if (probeType == "grf") family = 0;
+            else if (probeType == "iid") family = 1;
+            else if (probeType == "basis") family = 2;
+            else if (probeType == "mixed") family = s % 3;
+            else family = s < ns ? 2 : (s - ns) % 2;
+            sd.family[static_cast<size_t>(s)] = family;
+            if (family == 0)
             {
                 gsMatrix<> z(ns,1);
                 for (index_t i = 0; i < ns; ++i)
                     z(i,0) = normal(rng);
                 v = L * z;
             }
-            else
+            else if (family == 1)
             {
                 for (index_t i = 0; i < ns; ++i)
                     v(i,0) = normal(rng);
+            }
+            else
+            {
+                v.setZero();
+                const index_t basisSample = probeType == "mixed" ? s / 3 : s;
+                v(basisSample % ns, 0) = 1.0;
+            }
+
+            if (normalizeProbes)
+            {
+                const real_t norm = v.norm();
+                if (norm > 0) v /= norm;
             }
 
             gsMatrix<> y;
@@ -357,7 +423,8 @@ int main(int argc, char *argv[])
         }
 
         gsInfo << "Patch " << k << ": generated " << nSamplesK
-               << " samples (" << (useGRF ? "GRF" : "i.i.d.") << ").\n";
+               << " samples (" << probeType
+               << (normalizeProbes ? ", unit-normalized" : "") << ").\n";
     }
 
     /********************** Write output CSV **********************/
@@ -368,6 +435,8 @@ int main(int argc, char *argv[])
         Lmax = std::max(Lmax, patches[k].zeta.rows());
         Mmax = std::max(Mmax, static_cast<index_t>(patches[k].skeletonDofs.size()));
     }
+    Lmax = std::max(Lmax, paddingLocal);
+    Mmax = std::max(Mmax, paddingSkeleton);
 
     {
         const std::string outDir = gsFileManager::getPath(out);
@@ -379,7 +448,7 @@ int main(int argc, char *argv[])
     GISMO_ENSURE(file.is_open(), "Could not open output file: " << out);
     file << std::setprecision(std::numeric_limits<real_t>::max_digits10);
 
-    file << "patch_id,n_local,n_skeleton";
+    file << "patch_id,n_local,n_skeleton,sample_id,probe_family,geometry_id";
     for (index_t i = 0; i < Lmax; ++i)
         file << ",geom_" << i << "_x,geom_" << i << "_y,geom_" << i << "_z,geom_" << i << "_w";
     for (index_t i = 0; i < Mmax; ++i)
@@ -397,7 +466,9 @@ int main(int argc, char *argv[])
 
         for (index_t s = 0; s < nSamplesK; ++s)
         {
-            file << k << "," << nLocal << "," << nSkeleton;
+            file << k << "," << nLocal << "," << nSkeleton << "," << s
+                 << "," << samples[k].family[static_cast<size_t>(s)]
+                 << "," << geometryId;
 
             for (index_t i = 0; i < Lmax; ++i)
             {
