@@ -1,0 +1,636 @@
+{
+  "validation_date": "2026-11-10",
+  "primary_stage": "neural_acceleration_20261005/deployment/final",
+  "threads": 6,
+  "physical_cores": 6,
+  "logical_cpus": 12,
+  "active_strategy": "One neural base (no local calibration) with paired-Ritz global correction, exact local trace caching, SIMD and fused parallel applications.",
+  "active_methods": [
+    "IETI (None)",
+    "IETI + SD",
+    "N+G",
+    "PCG + SGS",
+    "GMRES(50) + SGS",
+    "Direct"
+  ],
+  "metrics": {
+    "wins": {
+      "AF-IETI (None)": 16,
+      "AF-IETI + SD": 16,
+      "PCG + SGS": 16,
+      "GMRES(50) + SGS": 16,
+      "Direct LDLT": 8
+    },
+    "speedup_ranges": {
+      "AF-IETI (None)": [
+        2.939996187208083,
+        120.31357077667772
+      ],
+      "AF-IETI + SD": [
+        2.798589266990754,
+        79.17020367139936
+      ],
+      "PCG + SGS": [
+        18.502001715756364,
+        5516.743174340039
+      ],
+      "GMRES(50) + SGS": [
+        21.240777809551044,
+        5682.129631025042
+      ],
+      "Direct LDLT": [
+        0.09446191974073015,
+        8.729055134533825
+      ]
+    },
+    "tenfold_cases_vs_vanilla_sd": 11,
+    "iteration_wins_vs_sd": 14,
+    "matched_sd_speedup_range": [
+      0.5686598567242355,
+      2.8355255145536473
+    ],
+    "matched_sd_mean_time_wins": 13,
+    "f_application_ratio_range": [
+      1.8950088445290754,
+      123.01583522117835
+    ],
+    "sd_iteration_ratio_range": [
+      0.875,
+      3.6
+    ],
+    "max_global_residual": 7.828893997077685e-08,
+    "max_solution_difference": 3.445157243739391e-07,
+    "max_continuity_defect": 2.8969258485733968e-08,
+    "max_true_dual_residual": 9.922735094319086e-09,
+    "min_scaled_spd_margin": 0.0718429,
+    "max_pair_defect": 2.69547e-12,
+    "max_ritz_gram_defect": 2.34721e-12,
+    "trace_cache_mib_range": [
+      0.035491943359375,
+      6.860931396484375
+    ]
+  },
+  "selected_checkpoints": {
+    "hypernos/runs/journal_native_20260722/specialist_p2r1/specialist_p2r1.onnx": {
+      "model": "hypernos/runs/journal_native_20260722/specialist_p2r1/specialist_p2r1.onnx",
+      "cases": [
+        "yeti_p2r1_t6"
+      ],
+      "architecture": {
+        "problem_dim": 1,
+        "n_dofs": 24,
+        "n_control_points": 88,
+        "hidden_dim": 24,
+        "n_heads_A": 1,
+        "n_heads": 4,
+        "head_dim": 6,
+        "n_layers_geo": 3,
+        "dropout_rate": 0.0,
+        "activation_str": "gelu",
+        "zero_mean": false,
+        "internal_normalization": true,
+        "retrain": 41,
+        "geometry_normalization": "pointwise"
+      },
+      "training": {
+        "training_samples": 808,
+        "val_samples": 100,
+        "test_samples": 100,
+        "learning_rate": 0.001,
+        "epochs": 300,
+        "batch_size": 64,
+        "weight_decay": 0.0001,
+        "scheduler_step": 100,
+        "scheduler_gamma": 0.8,
+        "p": 2,
+        "relative_loss": false
+      },
+      "objective": "Action"
+    },
+    "hypernos/runs/technique_ablation_20260904/shared_L0D0/shared_L0D0.onnx": {
+      "model": "hypernos/runs/technique_ablation_20260904/shared_L0D0/shared_L0D0.onnx",
+      "cases": [
+        "yeti_p2r2_t6"
+      ],
+      "architecture": {
+        "problem_dim": 1,
+        "n_dofs": 48,
+        "n_control_points": 304,
+        "hidden_dim": 96,
+        "n_heads_A": 1,
+        "n_heads": 4,
+        "head_dim": 24,
+        "n_layers_geo": 4,
+        "dropout_rate": 0.0,
+        "activation_str": "gelu",
+        "zero_mean": false,
+        "internal_normalization": true,
+        "retrain": 20260904,
+        "geometry_normalization": "patch"
+      },
+      "training": {
+        "training_samples": 16000,
+        "val_samples": 2000,
+        "test_samples": 2000,
+        "learning_rate": 0.0003,
+        "epochs": 250,
+        "batch_size": 64,
+        "weight_decay": 1e-05,
+        "scheduler_step": 83,
+        "scheduler_gamma": 0.8,
+        "p": 2,
+        "relative_loss": false
+      },
+      "objective": "Action"
+    },
+    "hypernos/runs/journal_native_20260722/specialist_p2r3/specialist_p2r3.onnx": {
+      "model": "hypernos/runs/journal_native_20260722/specialist_p2r3/specialist_p2r3.onnx",
+      "cases": [
+        "yeti_p2r3_t6"
+      ],
+      "architecture": {
+        "problem_dim": 1,
+        "n_dofs": 96,
+        "n_control_points": 1120,
+        "hidden_dim": 96,
+        "n_heads_A": 1,
+        "n_heads": 4,
+        "head_dim": 24,
+        "n_layers_geo": 2,
+        "dropout_rate": 0.0,
+        "activation_str": "gelu",
+        "zero_mean": false,
+        "internal_normalization": true,
+        "retrain": 41,
+        "geometry_normalization": "pointwise"
+      },
+      "training": {
+        "training_samples": 3226,
+        "val_samples": 403,
+        "test_samples": 403,
+        "learning_rate": 0.001,
+        "epochs": 300,
+        "batch_size": 16,
+        "weight_decay": 0.0001,
+        "scheduler_step": 100,
+        "scheduler_gamma": 0.8,
+        "p": 2,
+        "relative_loss": false
+      },
+      "objective": "Action"
+    },
+    "hypernos/runs/journal_native_20260722/specialist_p1r2/specialist_p1r2.onnx": {
+      "model": "hypernos/runs/journal_native_20260722/specialist_p1r2/specialist_p1r2.onnx",
+      "cases": [
+        "yeti_p1r2_t6"
+      ],
+      "architecture": {
+        "problem_dim": 1,
+        "n_dofs": 45,
+        "n_control_points": 270,
+        "hidden_dim": 45,
+        "n_heads_A": 1,
+        "n_heads": 3,
+        "head_dim": 15,
+        "n_layers_geo": 3,
+        "dropout_rate": 0.0,
+        "activation_str": "gelu",
+        "zero_mean": false,
+        "internal_normalization": true,
+        "retrain": 41,
+        "geometry_normalization": "pointwise"
+      },
+      "training": {
+        "training_samples": 1512,
+        "val_samples": 189,
+        "test_samples": 189,
+        "learning_rate": 0.001,
+        "epochs": 300,
+        "batch_size": 64,
+        "weight_decay": 0.0001,
+        "scheduler_step": 100,
+        "scheduler_gamma": 0.8,
+        "p": 2,
+        "relative_loss": false
+      },
+      "objective": "Action"
+    },
+    "hypernos/runs/journal_native_20260722/specialist_p3r2/specialist_p3r2.onnx": {
+      "model": "hypernos/runs/journal_native_20260722/specialist_p3r2/specialist_p3r2.onnx",
+      "cases": [
+        "yeti_p3r2_t6"
+      ],
+      "architecture": {
+        "problem_dim": 1,
+        "n_dofs": 51,
+        "n_control_points": 340,
+        "hidden_dim": 51,
+        "n_heads_A": 1,
+        "n_heads": 3,
+        "head_dim": 17,
+        "n_layers_geo": 3,
+        "dropout_rate": 0.0,
+        "activation_str": "gelu",
+        "zero_mean": false,
+        "internal_normalization": true,
+        "retrain": 41,
+        "geometry_normalization": "pointwise"
+      },
+      "training": {
+        "training_samples": 1714,
+        "val_samples": 214,
+        "test_samples": 214,
+        "learning_rate": 0.001,
+        "epochs": 300,
+        "batch_size": 64,
+        "weight_decay": 0.0001,
+        "scheduler_step": 100,
+        "scheduler_gamma": 0.8,
+        "p": 2,
+        "relative_loss": false
+      },
+      "objective": "Action"
+    },
+    "hypernos/runs/journal_native_20260722/specialist_p4r2/specialist_p4r2.onnx": {
+      "model": "hypernos/runs/journal_native_20260722/specialist_p4r2/specialist_p4r2.onnx",
+      "cases": [
+        "yeti_p4r2_t6"
+      ],
+      "architecture": {
+        "problem_dim": 1,
+        "n_dofs": 54,
+        "n_control_points": 378,
+        "hidden_dim": 54,
+        "n_heads_A": 1,
+        "n_heads": 3,
+        "head_dim": 18,
+        "n_layers_geo": 3,
+        "dropout_rate": 0.0,
+        "activation_str": "gelu",
+        "zero_mean": false,
+        "internal_normalization": true,
+        "retrain": 41,
+        "geometry_normalization": "pointwise"
+      },
+      "training": {
+        "training_samples": 1816,
+        "val_samples": 226,
+        "test_samples": 226,
+        "learning_rate": 0.001,
+        "epochs": 300,
+        "batch_size": 64,
+        "weight_decay": 0.0001,
+        "scheduler_step": 100,
+        "scheduler_gamma": 0.8,
+        "p": 2,
+        "relative_loss": false
+      },
+      "objective": "Action"
+    },
+    "hypernos/runs/action_only_20261109/action_subdivision_p2r2/action_subdivision_p2r2.onnx": {
+      "model": "hypernos/runs/action_only_20261109/action_subdivision_p2r2/action_subdivision_p2r2.onnx",
+      "cases": [
+        "yeti_s1_t6",
+        "yeti_s2_t6",
+        "teapot_s1_t6",
+        "teapot_s2_t6"
+      ],
+      "architecture": {
+        "problem_dim": 1,
+        "n_dofs": 48,
+        "n_control_points": 304,
+        "hidden_dim": 96,
+        "n_heads_A": 1,
+        "n_heads": 4,
+        "head_dim": 24,
+        "n_layers_geo": 4,
+        "dropout_rate": 0.0,
+        "activation_str": "gelu",
+        "zero_mean": false,
+        "internal_normalization": true,
+        "retrain": 20260904,
+        "geometry_normalization": "patch"
+      },
+      "training": {
+        "training_samples": 48614,
+        "val_samples": 6077,
+        "test_samples": 6077,
+        "learning_rate": 0.0003,
+        "epochs": 150,
+        "batch_size": 64,
+        "weight_decay": 1e-05,
+        "scheduler_step": 15,
+        "scheduler_gamma": 0.6,
+        "p": 2,
+        "relative_loss": false
+      },
+      "objective": "Action"
+    },
+    "hypernos/runs/journal_native_20260722/general_p2r1/general_p2r1.onnx": {
+      "model": "hypernos/runs/journal_native_20260722/general_p2r1/general_p2r1.onnx",
+      "cases": [
+        "teapot_p2r1_t6"
+      ],
+      "architecture": {
+        "problem_dim": 1,
+        "n_dofs": 24,
+        "n_control_points": 88,
+        "hidden_dim": 24,
+        "n_heads_A": 1,
+        "n_heads": 4,
+        "head_dim": 6,
+        "n_layers_geo": 3,
+        "dropout_rate": 0.0,
+        "activation_str": "gelu",
+        "zero_mean": false,
+        "internal_normalization": true,
+        "retrain": 43,
+        "geometry_normalization": "channel"
+      },
+      "training": {
+        "training_samples": 6592,
+        "val_samples": 824,
+        "test_samples": 824,
+        "learning_rate": 2e-05,
+        "epochs": 100,
+        "batch_size": 64,
+        "weight_decay": 5e-05,
+        "scheduler_step": 33,
+        "scheduler_gamma": 0.8,
+        "p": 2,
+        "relative_loss": false
+      },
+      "objective": "Action"
+    },
+    "hypernos/runs/journal_native_20260722/general_p2r2/general_p2r2.onnx": {
+      "model": "hypernos/runs/journal_native_20260722/general_p2r2/general_p2r2.onnx",
+      "cases": [
+        "teapot_p2r2_t6"
+      ],
+      "architecture": {
+        "problem_dim": 1,
+        "n_dofs": 48,
+        "n_control_points": 304,
+        "hidden_dim": 48,
+        "n_heads_A": 1,
+        "n_heads": 4,
+        "head_dim": 12,
+        "n_layers_geo": 3,
+        "dropout_rate": 0.0,
+        "activation_str": "gelu",
+        "zero_mean": false,
+        "internal_normalization": true,
+        "retrain": 43,
+        "geometry_normalization": "channel"
+      },
+      "training": {
+        "training_samples": 10548,
+        "val_samples": 1318,
+        "test_samples": 1318,
+        "learning_rate": 2e-05,
+        "epochs": 100,
+        "batch_size": 64,
+        "weight_decay": 5e-05,
+        "scheduler_step": 33,
+        "scheduler_gamma": 0.8,
+        "p": 2,
+        "relative_loss": false
+      },
+      "objective": "Action"
+    },
+    "hypernos/runs/action_only_20261109/action_p2r3/action_p2r3.onnx": {
+      "model": "hypernos/runs/action_only_20261109/action_p2r3/action_p2r3.onnx",
+      "cases": [
+        "teapot_p2r3_t6"
+      ],
+      "architecture": {
+        "problem_dim": 1,
+        "n_dofs": 96,
+        "n_control_points": 1120,
+        "hidden_dim": 192,
+        "n_heads_A": 1,
+        "n_heads": 4,
+        "head_dim": 48,
+        "n_layers_geo": 2,
+        "dropout_rate": 0.0,
+        "activation_str": "gelu",
+        "zero_mean": false,
+        "internal_normalization": true,
+        "retrain": 20261109,
+        "geometry_normalization": "patch"
+      },
+      "training": {
+        "training_samples": 15820,
+        "val_samples": 1978,
+        "test_samples": 1978,
+        "learning_rate": 0.0003,
+        "epochs": 150,
+        "batch_size": 64,
+        "weight_decay": 1e-05,
+        "scheduler_step": 15,
+        "scheduler_gamma": 0.6,
+        "p": 2,
+        "relative_loss": false
+      },
+      "objective": "Action"
+    },
+    "hypernos/runs/action_only_20261109/action_p1r2/action_p1r2.onnx": {
+      "model": "hypernos/runs/action_only_20261109/action_p1r2/action_p1r2.onnx",
+      "cases": [
+        "teapot_p1r2_t6"
+      ],
+      "architecture": {
+        "problem_dim": 1,
+        "n_dofs": 45,
+        "n_control_points": 270,
+        "hidden_dim": 96,
+        "n_heads_A": 1,
+        "n_heads": 4,
+        "head_dim": 24,
+        "n_layers_geo": 4,
+        "dropout_rate": 0.0,
+        "activation_str": "gelu",
+        "zero_mean": false,
+        "internal_normalization": true,
+        "retrain": 20261109,
+        "geometry_normalization": "patch"
+      },
+      "training": {
+        "training_samples": 7416,
+        "val_samples": 927,
+        "test_samples": 927,
+        "learning_rate": 0.0003,
+        "epochs": 400,
+        "batch_size": 64,
+        "weight_decay": 1e-05,
+        "scheduler_step": 40,
+        "scheduler_gamma": 0.6,
+        "p": 2,
+        "relative_loss": false
+      },
+      "objective": "Action"
+    },
+    "hypernos/runs/action_only_20261109/action_p3r2/action_p3r2.onnx": {
+      "model": "hypernos/runs/action_only_20261109/action_p3r2/action_p3r2.onnx",
+      "cases": [
+        "teapot_p3r2_t6"
+      ],
+      "architecture": {
+        "problem_dim": 1,
+        "n_dofs": 51,
+        "n_control_points": 340,
+        "hidden_dim": 104,
+        "n_heads_A": 1,
+        "n_heads": 4,
+        "head_dim": 26,
+        "n_layers_geo": 4,
+        "dropout_rate": 0.0,
+        "activation_str": "gelu",
+        "zero_mean": false,
+        "internal_normalization": true,
+        "retrain": 20261109,
+        "geometry_normalization": "patch"
+      },
+      "training": {
+        "training_samples": 13628,
+        "val_samples": 1703,
+        "test_samples": 1703,
+        "learning_rate": 0.0003,
+        "epochs": 300,
+        "batch_size": 64,
+        "weight_decay": 1e-05,
+        "scheduler_step": 30,
+        "scheduler_gamma": 0.6,
+        "p": 2,
+        "relative_loss": false
+      },
+      "objective": "Action"
+    },
+    "hypernos/runs/action_only_20261109/action_p4r2/action_p4r2.onnx": {
+      "model": "hypernos/runs/action_only_20261109/action_p4r2/action_p4r2.onnx",
+      "cases": [
+        "teapot_p4r2_t6"
+      ],
+      "architecture": {
+        "problem_dim": 1,
+        "n_dofs": 54,
+        "n_control_points": 378,
+        "hidden_dim": 108,
+        "n_heads_A": 1,
+        "n_heads": 4,
+        "head_dim": 27,
+        "n_layers_geo": 4,
+        "dropout_rate": 0.0,
+        "activation_str": "gelu",
+        "zero_mean": false,
+        "internal_normalization": true,
+        "retrain": 20261109,
+        "geometry_normalization": "patch"
+      },
+      "training": {
+        "training_samples": 14428,
+        "val_samples": 1804,
+        "test_samples": 1804,
+        "learning_rate": 0.0003,
+        "epochs": 300,
+        "batch_size": 64,
+        "weight_decay": 1e-05,
+        "scheduler_step": 30,
+        "scheduler_gamma": 0.6,
+        "p": 2,
+        "relative_loss": false
+      },
+      "objective": "Action"
+    }
+  },
+  "source_sha256": {
+    "latex_experiments/neural_results/neural_acceleration_20261005/audit_deployment/audit.json": "1b7c63a0869a31107e2c8ccd3dfa1c7036a3499aabb93e3ae9466d2e7a137592",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/manifest.json": "0662c1783638d4c32aa90e2452555d74d19c2db05114f6e2f399c96c82878b55",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/comparison.csv": "3c311e69e573f0dd8731292f58f7a6e29666e3eff849fca3704adf0f6b6f9f3e",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/all_methods.csv": "967a0555c2d360a4e3460d2c23c6e76ad5e107d79655a7da5d08e090d9586c1a",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/verification.csv": "26ba97e2031eae39d1749769c3e803e1e7f333c9b2fcf93e9d6b275fd3164f5d",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/global_methods.csv": "9503ec03ed24d5a7ed8e733f9b4dd7c4346757136ddecc762e7f11d1dc634665",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_p2r1_t6_interface.log": "78b8cb276ee4819c90efeeae3f2a151922b757a2aee7be463c8d0ec230950b0a",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_p2r1_t6_global.log": "01fadb385b508b1e9f5b8d257f9b34842d849622568860623b82bbd0eef34948",
+    "hypernos/runs/journal_native_20260722/specialist_p2r1/specialist_p2r1.onnx": "efa2824e010d35326b078691ddcd1071af01d53d9b72df0ad5dff4723161eac0",
+    "hypernos/runs/journal_native_20260722/specialist_p2r1/specialist_p2r1.onnx.data": "c5b91ad579eaea7388e524122a8a9e1f082e4f6770051972069bdaffad44dbc1",
+    "hypernos/runs/journal_native_20260722/specialist_p2r1/config.json": "d9eb208236e50527044b4c8a51c1be4b1d348434e372e36add8d03ef4602dc08",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_p2r2_t6_interface.log": "8117d91f47298b2e07289105cddb6f98b0d22210763f8f7d9fca5c87ab4954d3",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_p2r2_t6_global.log": "6aed601e5700024caf11bab5bb5383de0546fa3a56d78d64c63eca25b42a7c66",
+    "hypernos/runs/technique_ablation_20260904/shared_L0D0/shared_L0D0.onnx": "eba087e78a9b9458db9d9093dee7f1d3a1a2e6b282b7ea2aaa49edfe53fc0046",
+    "hypernos/runs/technique_ablation_20260904/shared_L0D0/config.json": "933c48338214cb176069fa7c5d4406867fcdf1b13ddb8a55baa6fe787f2a3d1b",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_p2r3_t6_interface.log": "a099313e4e7d4baa00e981a8a6be2d921b9be231ac4081c14451f1781e33ad41",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_p2r3_t6_global.log": "b8833e885febe32e1d24294cdae9e327ec1e5da17b02990828771467878787f2",
+    "hypernos/runs/journal_native_20260722/specialist_p2r3/specialist_p2r3.onnx": "518c18f77f78c44e8e043be369d1bf3c70d8010fbcfb45bd4b13dfe32157b63f",
+    "hypernos/runs/journal_native_20260722/specialist_p2r3/specialist_p2r3.onnx.data": "351cda51d9e6e7e7dd5dd05233bcbce6a384f9865f937ab51a59d9c0e78b54c9",
+    "hypernos/runs/journal_native_20260722/specialist_p2r3/config.json": "3074c3eecf05e80577f43d2d3673cd260d884d283d96f5c07b42c956be1391f7",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_p1r2_t6_interface.log": "e8e221ed6e921b26d08b1eca7912286a0427e871e35acc17684441668a020343",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_p1r2_t6_global.log": "477082befb1efe1aa3f96aac096b3375732250b1325d4a8a0dc19b43c727f332",
+    "hypernos/runs/journal_native_20260722/specialist_p1r2/specialist_p1r2.onnx": "3ac651d012995edf334a85c9aae4ece56ad2770b9aee061649f72625ed82a16b",
+    "hypernos/runs/journal_native_20260722/specialist_p1r2/specialist_p1r2.onnx.data": "04ea47dfa8757044ab10585aaad951c9e8042ac04e51b397942339851c2e556f",
+    "hypernos/runs/journal_native_20260722/specialist_p1r2/config.json": "a76466d0329d7ae32c0ffdaf5f0d8c6ad386abc6f01e45534f85385dffef1298",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_p3r2_t6_interface.log": "2341336e27f237d1e4572b9cffaf80bea00f80ca2ef336864f3de837d903b0c9",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_p3r2_t6_global.log": "02b8c3edd5522727d95f8d046e8f56b049e2df242293b47099ae7f07ebe27429",
+    "hypernos/runs/journal_native_20260722/specialist_p3r2/specialist_p3r2.onnx": "a1b23c006ee7bb2fde1d6e4404b982efc5eefc4863e9b3f9fca23af94e384d94",
+    "hypernos/runs/journal_native_20260722/specialist_p3r2/specialist_p3r2.onnx.data": "d11cd9dda305a3e4e4d0f74b868da0c2fe8f2c3f630da0252b0cfd397d81ceb6",
+    "hypernos/runs/journal_native_20260722/specialist_p3r2/config.json": "e665d97f248ff8e7af6f01c75704ed72403e6906e74acaf2a7bef474d47eed6d",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_p4r2_t6_interface.log": "9816a4901db450a2272b3bdc49423b0f441e2ee0ab85e9e8d414afe1ed9747d4",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_p4r2_t6_global.log": "28defcf58f609a37a120b10e5dff8d2333bdbe7f9877a1229deb6b1b1d766b3e",
+    "hypernos/runs/journal_native_20260722/specialist_p4r2/specialist_p4r2.onnx": "de0361238455298ebd6843806aeaf9defe34424448534bf6121a0b36ce937619",
+    "hypernos/runs/journal_native_20260722/specialist_p4r2/specialist_p4r2.onnx.data": "1db9d3bc53e58e3a79858c5f8a9d77467f900f4aff33c1b2f42ffffce0f4a7fb",
+    "hypernos/runs/journal_native_20260722/specialist_p4r2/config.json": "c17b5a3c9abe61e690f76a643d77e9babbd280f173ff44cee09531cd53a3eb83",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_s1_t6_interface.log": "46126f4b91f29d886890857a3b0f9b9852bd634df782db1c487ae82b79906ff6",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_s1_t6_global.log": "7f014365eabfaa28284ef7201f5dbc3027334a06c8b31472a0fb380e437c6b07",
+    "hypernos/runs/action_only_20261109/action_subdivision_p2r2/action_subdivision_p2r2.onnx": "48aa042f22f630bb18f6aedcaeee3422623047436611c0cbfb64a835ee107677",
+    "hypernos/runs/action_only_20261109/action_subdivision_p2r2/config.json": "1961cf01a5ebdccbe2a929cc7d9b5b20de7dea706ea73c2a021c86db511c51f8",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_s2_t6_interface.log": "63e4287bd9ff375aa38173546f651543b6469c2bfb8ba78071f0fc5d949b0b64",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/yeti_s2_t6_global.log": "28c473ef2aef8218ae87a0eeeb5bcd3ab31b280a30c21c5cec2320be524a6a03",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_p2r1_t6_interface.log": "ba17d3d20c20479068529f2b801d6415ec1a31a1535e31a664faeab7f23a26df",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_p2r1_t6_global.log": "2ce0a9807fecc269b9f03eba544160a3e22225797105843d0ff0a49e63d080a7",
+    "hypernos/runs/journal_native_20260722/general_p2r1/general_p2r1.onnx": "22bb3275214b374a78c881bac6a8ed7179171fa0df00c97939565991a74098d2",
+    "hypernos/runs/journal_native_20260722/general_p2r1/general_p2r1.onnx.data": "5e237c79a4b1fe2efd57867bec37e360c10b4057dac16d7f45c574bc4594e858",
+    "hypernos/runs/journal_native_20260722/general_p2r1/config.json": "7004b4bba478ba44029ba3a61e9106f4f853fc39515643e838d07ad9e40da6fd",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_p2r2_t6_interface.log": "c2416102e97abcd267d4c5876c18bc26798117f88456319d199501a38730a1cf",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_p2r2_t6_global.log": "240b73e18c46c5596ca3fb34605ad09ed924e7c56e511dfeba8daf7346ea5a71",
+    "hypernos/runs/journal_native_20260722/general_p2r2/general_p2r2.onnx": "a96cef2e3362396a0ae0c5ea41dc8e6b66d7344dcbb967ce9bbde77631caf157",
+    "hypernos/runs/journal_native_20260722/general_p2r2/general_p2r2.onnx.data": "bc13b78ecbf33560f194eacfc04c19c116b138504ccad1bae57f710828f54e09",
+    "hypernos/runs/journal_native_20260722/general_p2r2/config.json": "c180a717b1a8303131e0ce69025cf361ee11b68c479f1ba83c425108b570b4ae",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_p2r3_t6_interface.log": "2c4d54b6d21be193c0a386ca385c654d557587ae72a5fa8423eed4a1b79d47c8",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_p2r3_t6_global.log": "a26f84157bf2a9dcaec7f0403bcfd035a5f6187b9c1208ce20ce616a349b5cd1",
+    "hypernos/runs/action_only_20261109/action_p2r3/action_p2r3.onnx": "7fa379ff0a8cc6eb38097cdaaa967cec0ca93272d0edf4b19daf669c34a87153",
+    "hypernos/runs/action_only_20261109/action_p2r3/config.json": "50df2f03fbacd63e37dd94aa0520b5f5715e08ec0eb5cb4c3bc7145a81e4fdac",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_p1r2_t6_interface.log": "01da2a047bb85bf943f2560b5df2a8e1a5b2c657645301d8c787ac954e8ec113",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_p1r2_t6_global.log": "101995ddfd81885b9c07f4a6d41ee1f03d492fea2e6594a13213aaf3ce520c30",
+    "hypernos/runs/action_only_20261109/action_p1r2/action_p1r2.onnx": "21c469738ba60b98d8298005717b4cae799e4f9e04d5a6942cb0c0b4ebeba8cd",
+    "hypernos/runs/action_only_20261109/action_p1r2/config.json": "4ce43bc3236ae0b4a5e058a5cd240d30ba2119f4eeef856f8f06daf40fdf7369",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_p3r2_t6_interface.log": "c6848ec19b7dd9322fead226feebeeda57eead65bd2be16f199cd0fe152836ac",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_p3r2_t6_global.log": "7cd69c9b69199db2db18acac5cb53a3f37301f3a3f3993e6984c69ceabb29735",
+    "hypernos/runs/action_only_20261109/action_p3r2/action_p3r2.onnx": "f25614aa0558b10d3dc1177b27d6bac20c1930570deef039324829a9d368f3cf",
+    "hypernos/runs/action_only_20261109/action_p3r2/config.json": "f3740d34ca77fcd4d16c9783590f600f34597bd46e18773d499a4857e39bcd52",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_p4r2_t6_interface.log": "f38a17c4dd48b52ec045d81346868e8a4e81d91f43b69a50d08431aca410d1b6",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_p4r2_t6_global.log": "66c7eb5cec0c38dda3292341b372b1d3b0cb96f46dbec0e5a29568aa9b7f422a",
+    "hypernos/runs/action_only_20261109/action_p4r2/action_p4r2.onnx": "bce65d6094c4c64ccf9f3975ab296b94a59f1edd6e79b741b8e2cea8c44f8079",
+    "hypernos/runs/action_only_20261109/action_p4r2/config.json": "93c17d6045b136c2d9d3f816efd40604dc7099cf8b1c5460acc4096248cd5729",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_s1_t6_interface.log": "6c027c22a3d3e1ff1a41180abe0849ca62544be7a526b072829ee7f99ccfcd4d",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_s1_t6_global.log": "8880afd56612e0d7bc16864882e8708bc4d02c83f670c372e6bba5ffd2b20aca",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_s2_t6_interface.log": "f1af08ff368147426b6acf7c912a0a148672c2f2c80a45aa2177f004e2fe3331",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/logs/teapot_s2_t6_global.log": "a1b0aa2a04cfd1278fc89472f50e2fa2fefd9266fd259b9fecd62a0db40bfca9",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/figures/comparison.pdf": "0fb6e26c468545e5497db1409718bf66f653d8ed64a270c5bd592b3b2a954853",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/convergence/yeti_p2r2_t6.csv": "6dd4b7a47bf74465ded359b277aa82e03abc50150f657735aea925fe5d8d85e7",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/convergence/teapot_p2r2_t6.csv": "c9920d6a9e9f610ec861d6765b00560ce7c1ede4433dabe18e4bcb613ae33c33",
+    "latex_experiments/neural_results/neural_acceleration_20261005/selection.json": "07a3861ad68459e435646f5f7465869e6c7d74d7a4723f79104ef87414dd0a99",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/smoke/manifest.json": "f7f586dc9b8bc888daf097e42cc3de857a541744e375e3f52a5a35c059397d1c",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/smoke/process_events.json": "5a824f64c436a3621cbaea2ff3a006f88b4d51bcaa4b677e8a44ac6838fae20b",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/smoke/selected_configuration.json": "07a3861ad68459e435646f5f7465869e6c7d74d7a4723f79104ef87414dd0a99",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/process_events.json": "516bd787327f557c230161d1cac80730f7f98bc9f1f450c1ad13841879fbcc2d",
+    "latex_experiments/neural_results/neural_acceleration_20261005/deployment/final/selected_configuration.json": "07a3861ad68459e435646f5f7465869e6c7d74d7a4723f79104ef87414dd0a99"
+  },
+  "checks": [
+    "Independent conforming direct solution and original exact F",
+    "True global/dual residual and continuity",
+    "Six physical workers for all measured methods",
+    "Fourteen GMRES algebra fixtures",
+    "Vanilla G+Smo classical controls; matched-cache SD recorded as raw diagnostic only (not in the manuscript)",
+    "One selected neural strategy; alternative optimization branches excluded from manuscript"
+  ]
+}

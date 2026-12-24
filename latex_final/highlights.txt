@@ -1,0 +1,5 @@
+Geometry-conditioned Schur models define a fixed SPD IETI-DP preconditioner.
+Paired Ritz correction avoids interface inverses and global base square roots.
+Exact trace caches and fused applications exploit six physical CPU cores.
+Sixteen grids compare the neural method with five standard classical solvers.
+Independent physical solutions, residuals and continuity verify every case.
