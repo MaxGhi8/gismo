@@ -937,14 +937,6 @@ result is the fixed SPD operator~\eqref{eq:final-preconditioner}.
     plays no role.
 \end{rmk}
 
-\nota{Il vecchio Remark è ridotto all'essenziale più la citazione: è
-    l'argomento standard per solutori locali inesatti in FETI/BDDC. Lo teniamo
-    per dire \emph{cosa} misura la qualità della rete (gli autovalori
-    generalizzati $\mu$) e per motivare la correzione: poche direzioni locali
-    sbagliate $\Rightarrow$ pochi autovalori isolati di $P_0F$. Abbiamo tolto la
-    calibrazione locale: richiedeva $S_k$ esatto, che ora il precondizionatore
-    non usa mai.}
-
 \subsection{Low-rank spectral correction}
 \label{subsec:global-correction}
 
@@ -1010,8 +1002,7 @@ $Z_q$, i.e.\ with $O(\Lambda q)$ operations.
     distribuiti gli autovalori di $P_0F$. Se pochi autovalori sono isolati
     agli estremi, basta spostarli a $1$ per ridurre molto il condizionamento
     effettivo; la formula~\eqref{eq:global-condition} lo rende esplicito.
-    L'aggiornamento è lo ``spectral LMP'' di Gratton, Sartenaer e Tshimanga:
-    lo citiamo invece di presentarlo come nostro. I contributi nostri sono come
+    L'aggiornamento è lo ``spectral LMP'' di Gratton, Sartenaer e Tshimanga. I contributi nostri sono come
     lo calcoliamo (sezione successiva, con la
     Proposizione~\ref{prop:ritz-correction}) e il fatto di usarlo per
     completare un precondizionatore appreso.}
@@ -1137,17 +1128,6 @@ uses only applications of $\Fschur$ and $\Pzero$ to blocks of vectors and
 dense operations with matrices of size $n_s$; neither $\Fschur^{-1}$ nor
 $\Pzero^{\pm1/2}$ is ever computed. The values of $n_s$, $b$, the number of
 steps and $\rho_{\max}$ are given in Section~\ref{subsec:protocol}.
-
-\nota{Il ``trucco delle coppie''. Per ortogonalizzare nel prodotto scalare
-$\langle x,y\rangle_{P_0^{-1}}=x^\top P_0^{-1}y$ servirebbe $P_0^{-1}$, che
-non abbiamo. Ma se ogni vettore $z$ lo generiamo come $z=P_0w$, allora
-$\langle z,z'\rangle_{P_0^{-1}}=z^\top w'$: basta portarsi dietro anche $w$.
-La Proposizione~\ref{prop:ritz-correction} è nuova: dà un significato
-preciso al residuo di Ritz $\rho_j$, che misura esattamente l'errore con cui
-$P_qF$ manda $\widehat z_j$ in sé stesso. Quindi il filtro $\rho_j\le\rho_{\max}$
-non è un'euristica. Ho tolto i dettagli puramente implementativi (due
-passate di ortogonalizzazione, ricalcolo finale di $Z=P_0W$, scarto della
-correzione se la normalizzazione non si ripristina): sono nel codice.}
 
 \subsection{Application of the interface operator}
 \label{subsec:trace-cache}
@@ -1321,13 +1301,6 @@ into the multiplier vector in a fixed order, so that the result does not
 depend on the scheduling; the low-rank term is evaluated in the same
 parallel loop.
 
-\nota{Cambiamenti del 10/11: niente calibrazione locale ($c=0$ ovunque); i
-    ranghi $q_{\rm req}$ sono stati riscelti nell'ablazione
-    \texttt{correction\_ablation\_20261110} (il valore testato con il tempo di
-    solve minore) e la regola per $n_s$ ora è $\min(\Lambda,q_{\rm req}+192)$ per
-    tutti i casi; tutti i metodi di confronto sono nella versione standard di
-    G+Smo. Il paragrafo sull'applicazione parallela è stato spostato qui dalla
-    Sezione~\ref{sec:correction}.}
 
 \subsection{Independent verification}\label{subsec:verification}
 
@@ -1363,9 +1336,7 @@ unseen geometry families.
 
 \nota{Questo punto è importante per un revisore: i modelli sono scelti in
     base alle prestazioni del solver sulle stesse configurazioni di test, e i
-    dati di training contengono le patch dei domini di test. È corretto dirlo
-    chiaramente (come facciamo) e non presentarlo come un risultato di
-    generalizzazione.}
+    dati di training contengono le patch dei domini di test.}
 
 \begin{table}[t]
     \centering\small
@@ -1452,15 +1423,6 @@ The variation of the number of patches in Table~\ref{tab:suite} changes
 also the size of the problem, so it is not a strong-scaling study; global
 vector operations, the coarse problem and the memory bandwidth limit the
 parallel efficiency. We did not study distributed-memory parallelism.
-
-\nota{Abbiamo tolto la riga ``SD con le stesse cache'': l'attribuzione ora
-    usa solo misure del nostro metodo (rapporto di iterazioni e rapporto tra i
-    tempi di applicazione di $F$ con e senza le risposte precalcolate), così il
-    guadagno non viene attribuito alla rete. Domanda prevedibile di un
-    revisore: ``e SD con la stessa correzione?''. Risposta onesta dai dati del
-    10/11 (\texttt{correction\_ablation\_20261110}): SD + cache + stessa
-    correzione fa meno iterazioni di N+G; il vantaggio del nostro
-    precondizionatore è che non usa mai $S_k$ esatto.}
 
 \begin{table}[t]
     \centering\small
