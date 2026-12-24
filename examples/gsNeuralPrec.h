@@ -85,6 +85,7 @@ public:
         const size_t n_inputs = m_session->GetInputCount();
         m_inputNameStrs.reserve(n_inputs);
         m_inputShapes.resize(n_inputs);
+        m_inputDynamicBatch.resize(n_inputs, false);
 
         for (size_t i = 0; i < n_inputs; ++i)
         {
@@ -94,6 +95,7 @@ public:
             auto typeinfo_i = m_session->GetInputTypeInfo(i);  // keep alive
             auto tinfo = typeinfo_i.GetTensorTypeAndShapeInfo();
             std::vector<int64_t> shape = tinfo.GetShape();
+            m_inputDynamicBatch[i] = !shape.empty() && shape[0] < 0;
             // Dynamic dims (-1) are replaced with 1 (typical for the batch axis).
             for (auto & d : shape) if (d < 0) d = 1;
             m_inputShapes[i] = shape;
@@ -124,6 +126,7 @@ public:
     size_t numOutputs() const { return m_outputNameStrs.size(); }
     const std::vector<std::string>          & inputNames()   const { return m_inputNameStrs; }
     const std::vector<std::vector<int64_t>> & inputShapes()  const { return m_inputShapes; }
+    const std::vector<bool>                 & inputDynamicBatch() const { return m_inputDynamicBatch; }
     const std::vector<std::string>          & outputNames()  const { return m_outputNameStrs; }
     const std::vector<std::vector<int64_t>> & outputShapes() const { return m_outputShapes; }
 
@@ -132,6 +135,7 @@ private:
     mutable std::unique_ptr<Ort::Session> m_session;     // Run() is non-const
     std::vector<std::string>              m_inputNameStrs;
     std::vector<std::vector<int64_t>>     m_inputShapes;
+    std::vector<bool>                     m_inputDynamicBatch;
     std::vector<std::string>              m_outputNameStrs;
     std::vector<std::vector<int64_t>>     m_outputShapes;
 };

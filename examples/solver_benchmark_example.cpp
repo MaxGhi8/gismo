@@ -28,6 +28,7 @@
 */
 
 #include <cstdlib>
+#include <fstream>
 #include <iomanip>
 #include <set>
 #include <map>
@@ -39,6 +40,7 @@
 #include <algorithm>
 
 #include <gismo.h>
+#include "gsBenchRightGMRES.h"
 
 using namespace gismo;
 
@@ -192,8 +194,12 @@ struct BenchResult
     index_t        iters;
     double         setupTime;
     double         solveTime;
+    double         solveStd = 0;
     real_t         l2err;
     bool           converged;
+    gsMatrix<>     globalCoefficients;
+    real_t         trueGlobalResidual = -1;
+    real_t         relativeDirectDifference = -1;
     gsMultiPatch<> sol;
 };
 
@@ -280,7 +286,16 @@ BenchResult runGlobalSolver(const std::string&             name,
 
     gsMatrix<> x, errorHistory;
 
-    double solveTime = 0;
+    // Match the neural/IETI benchmark protocol: exclude first-touch
+    // allocations and instruction/data-cache warm-up from every timed mean.
+    std::srand(1);
+    x.setRandom(K.rows(), 1);
+    gsMatrix<> warmHistory;
+    SolverType(K, prec)
+        .setOptions(solverOpt)
+        .solveDetailed(F, x, warmHistory);
+
+    double solveTime = 0, solveSquares = 0;
     for (index_t run = 0; run < numRun; ++run)
     {
         std::srand(1);
@@ -290,7 +305,9 @@ BenchResult runGlobalSolver(const std::string&             name,
         SolverType(K, prec)
             .setOptions(solverOpt)
             .solveDetailed(F, x, errorHistory);
-        solveTime += timer.stop();
+        const double elapsed = timer.stop();
+        solveTime += elapsed;
+        solveSquares += elapsed*elapsed;
     }
     solveTime /= numRun;
 
@@ -302,8 +319,11 @@ BenchResult runGlobalSolver(const std::string&             name,
 
     BenchResult r;
     r.name = name; r.iters = iters; r.setupTime = setupTime;
-    r.solveTime = solveTime; r.l2err = l2err; r.converged = converged;
+    r.solveTime = solveTime;
+    r.solveStd = std::sqrt(std::max(0.0,solveSquares/numRun-solveTime*solveTime));
+    r.l2err = l2err; r.converged = converged;
     r.sol = give(sol);
+    r.globalCoefficients=x;
     return r;
 }
 
@@ -365,6 +385,9 @@ int main(int argc, char *argv[])
     index_t maxIterations = 1000;
     index_t numRun = 1;
     bool    plot   = false;
+    bool paperControls = false;
+    bool focusedControls = false,gmresSelfTest=false;
+    index_t gmresRestart=50;
     bool    skipIETI_noprec = true;
     std::string mgSmoother("GaussSeidel");
     index_t mgLevels = -1;
@@ -372,6 +395,7 @@ int main(int argc, char *argv[])
     index_t mgPostSmooth = 1;
     index_t mgCycles = 1;
     std::string squareDiscr("global");
+    std::string benchmarkCsv;
     std::string chosenSolvers("CG,GMRES,Multigrid");
     std::string chosenPrecs("no prec,Jacobi,symm. Gauss-Seidel");
 
@@ -394,6 +418,11 @@ int main(int argc, char *argv[])
     cmd.addInt   ("",  "MG.Cycles",             "Number of cycles (1 for V-cycle, 2 for W-cycle)", mgCycles);
     cmd.addString("",  "Solvers",               "Solvers to try (comma-separated list, e.g. CG,GMRES,MinRes) or 'all'. Available: CG, MinRes, MinRes-QLP, GMRES, BiCGStab, Gradient, Multigrid", chosenSolvers);
     cmd.addString("",  "Preconditioners",       "Preconditioners to try (comma-separated list, e.g. Jacobi,ILU) or 'all'. Available: no prec, Jacobi, Gauss-Seidel, rev. Gauss-Seidel, symm. Gauss-Seidel, Richardson, ILU, multigrid", chosenPrecs);
+    cmd.addSwitch("", "PaperControls", "Run CG with SPD controls and GMRES with ILU only", paperControls);
+    cmd.addSwitch("", "FocusedControls", "Direct, PCG+SGS and right-preconditioned GMRES(m)+SGS, with independent coefficient audits", focusedControls);
+    cmd.addSwitch("", "GMRESSelfTest", "Verify restarted GMRES algebra and exit before any PDE benchmark", gmresSelfTest);
+    cmd.addInt("", "GMRESRestart", "Restart length for focused right-preconditioned GMRES", gmresRestart);
+    cmd.addString("", "benchmark_csv", "Write permanent classical benchmark CSV", benchmarkCsv);
     cmd.addSwitch(     "plot",                  "Write geometry, source and solution to Paraview files", plot);
     cmd.addSwitch(     "SkipIETI_noprec",       "Skip the unpreconditioned IETI-DP variant (CG without scaled-Dirichlet preconditioner)", skipIETI_noprec);
 
@@ -401,6 +430,12 @@ int main(int argc, char *argv[])
     cmd.addInt   ("l", "MG.Levels",             "Number of multigrid levels (default: = Refinements)", mgLevels);
 
     try { cmd.getValues(argc,argv); } catch (int rv) { return rv; }
+    if (gmresSelfTest) { verifyBenchGMRES();return EXIT_SUCCESS; }
+    if (focusedControls)
+    {
+        chosenSolvers="CG,GMRES";chosenPrecs="symm. Gauss-Seidel";
+        GISMO_ENSURE(gmresRestart>0,"GMRES restart must be positive.");
+    }
 
     // Default case is levels := refinements, so replace the invalid default.
     if (mgLevels < 0) { mgLevels = refinements; cmd.setInt("MG.Levels", mgLevels); }
@@ -585,9 +620,11 @@ int main(int argc, char *argv[])
                   "elimination): " << totalDofs << ".\n";
     }
 
-    const gsOptionList solverOpt = cmd.getGroup("Solver");
+    gsOptionList solverOpt = cmd.getGroup("Solver");
+    solverOpt.addInt("Restart","Focused GMRES restart length",gmresRestart);
 
     std::vector<BenchResult> results;
+    gsDofMapper globalMapper;
 
     /******** Assemble the global system (single source of truth) ********/
 
@@ -616,6 +653,7 @@ int main(int argc, char *argv[])
 
     bc.setGeoMap(mp);
     u.setup(bc, dirichlet::interpolation, 0);
+    globalMapper = u.mapper();
 
     // Pure-Neumann (closed surface, no Dirichlet) Poisson is solvable only if the
     // source is compatible, integral_S f dS = 0. The manufactured f does not satisfy
@@ -673,26 +711,36 @@ int main(int argc, char *argv[])
 
     gsInfo << "Solve: direct Cholesky... " << std::flush;
     {
-        // Mean over numRun repeats of factorization + solve (the direct "solve"
-        // column includes the Cholesky factorization, as before).
-        gsMatrix<> x;
-        double solveTime = 0;
+        // The factorization is reusable across right-hand sides and is setup,
+        // exactly like construction of an iterative preconditioner.  Time only
+        // the triangular solve after one unmeasured warm solve.
+        gsSparseSolver<>::SimplicialLDLT solver;
+        timer.restart();
+        solver.compute(K);
+        const double factorizationTime = timer.stop();
+
+        gsMatrix<> x = solver.solve(F);
+        double solveTime = 0, solveSquares = 0;
         for (index_t run = 0; run < numRun; ++run)
         {
             timer.restart();
-            gsSparseSolver<>::SimplicialLDLT solver;
-            solver.compute(K);
             x = solver.solve(F);
-            solveTime += timer.stop();
+            const double elapsed = timer.stop();
+        solveTime += elapsed;
+        solveSquares += elapsed*elapsed;
         }
         solveTime /= numRun;
 
         gsMultiPatch<> sol = reconstructGlobal(A, u, x);
         BenchResult r;
-        r.name = "Direct (Cholesky)"; r.iters = -1; r.setupTime = globalAssembleTime;
-        r.solveTime = solveTime; r.l2err = l2ErrorVsExact(mp, sol, uExact);
+        r.name = "Direct (Cholesky)"; r.iters = -1;
+        r.setupTime = globalAssembleTime + factorizationTime;
+        r.solveTime = solveTime;
+    r.solveStd = std::sqrt(std::max(0.0,solveSquares/numRun-solveTime*solveTime));
+    r.l2err = l2ErrorVsExact(mp, sol, uExact);
         r.converged = true;
         r.sol = give(sol);
+        r.globalCoefficients=x;
         results.push_back(r);
     }
     gsInfo << "done.\n";
@@ -706,13 +754,19 @@ int main(int argc, char *argv[])
     };
     std::vector<PrecRecord> preconditioners;
 
+    if (!focusedControls) {
     preconditioners.push_back({"no prec", gsIdentityOp<>::make(K.rows()), globalAssembleTime});
     preconditioners.push_back({"Jacobi", makeJacobiOp(K), globalAssembleTime});
     preconditioners.push_back({"Gauss-Seidel", makeGaussSeidelOp(K), globalAssembleTime});
     preconditioners.push_back({"rev. Gauss-Seidel", makeReverseGaussSeidelOp(K), globalAssembleTime});
-    preconditioners.push_back({"symm. Gauss-Seidel", makeSymmetricGaussSeidelOp(K), globalAssembleTime});
     preconditioners.push_back({"Richardson", makeRichardsonOp(K), globalAssembleTime});
+    }
+    timer.restart();
+    gsLinearOperator<>::Ptr symmetricGS=makeSymmetricGaussSeidelOp(K);
+    const double symmetricGSSetup=globalAssembleTime+timer.stop();
+    preconditioners.push_back({"symm. Gauss-Seidel",symmetricGS,symmetricGSSetup});
 
+    if (!focusedControls) {
     {
         timer.restart();
         gsLinearOperator<>::Ptr iluPrec = makeIncompleteLUOp(K);
@@ -776,6 +830,7 @@ int main(int argc, char *argv[])
         preconditioners.push_back({"multigrid", mg, globalAssembleTime + timer.stop()});
     }
     gsInfo << "done.\n";
+    }
 
     auto isSelected = [](std::string name, std::string list) {
         if (list == "all") return true;
@@ -792,6 +847,10 @@ int main(int argc, char *argv[])
         typedef typename decltype(solverTag)::type SType;
         for (auto const& p : preconditioners) {
             if (!isSelected(p.name, chosenPrecs)) continue;
+            if (paperControls &&
+                !((solverName=="CG" && (p.name=="no prec" || p.name=="Jacobi"
+                                      || p.name=="symm. Gauss-Seidel" || p.name=="multigrid"))
+                  || (solverName=="GMRES" && p.name=="ILU"))) continue;
             results.push_back(runGlobalSolver<SType>(
                 solverName + " + " + p.name, K, F, p.op, solverOpt, mp, A, u, uExact, p.setupTime, numRun));
         }
@@ -801,7 +860,10 @@ int main(int argc, char *argv[])
     runAllPrec("CG",          solver_tag<gsConjugateGradient<>>{});
     runAllPrec("MinRes",      solver_tag<gsMinimalResidual<>>{});
     runAllPrec("MinRes-QLP",  solver_tag<gsMinResQLP<>>{});
-    runAllPrec("GMRES",       solver_tag<gsGMRes<>>{});
+    if (focusedControls)
+        runAllPrec("GMRES",solver_tag<gsBenchRightGMRES>{});
+    else
+        runAllPrec("GMRES",solver_tag<gsGMRes<>>{});
     runAllPrec("BiCGStab",    solver_tag<gsBiCgStab<>>{});
     runAllPrec("Gradient",    solver_tag<gsGradientMethod<>>{});
 
@@ -864,6 +926,9 @@ int main(int argc, char *argv[])
         prec.reserve(nPatches);
 
         gsPrimalSystem<> primal(ietiMapper.nPrimalDofs());
+        double auditSetup = 0;
+        gsSparseEntries<real_t> assembledLocalEntries;
+        gsMatrix<> assembledLocalRhs = gsMatrix<>::Zero(A.rhs().rows(), 1);
         if (eliminateCorners)
             primal.setEliminatePointwiseConstraints(true);
 
@@ -907,6 +972,21 @@ int main(int argc, char *argv[])
             gsSparseMatrix<>                 localMatrix = exprAssembler.matrix();
             gsMatrix<>                       localRhs    = exprAssembler.rhs();
 
+            gsStopwatch auditTimer;
+            // Independent audit: assemble the uncoupled patch contributions in
+            // the global numbering before any primal transformation.
+            std::vector<index_t> localToGlobal(localMatrix.rows(), -1);
+            for (index_t j=0; j<mb[k].size(); ++j)
+                if (u.mapper().is_free(j,0) && globalMapper.is_free(j,k))
+                    localToGlobal[u.mapper().index(j,0)] = globalMapper.index(j,k);
+            for (index_t j=0; j<localMatrix.outerSize(); ++j)
+                for (gsSparseMatrix<>::InnerIterator it(localMatrix,j); it; ++it)
+                    assembledLocalEntries.add(localToGlobal[it.row()],
+                                              localToGlobal[it.col()], it.value());
+            for (index_t j=0; j<localRhs.rows(); ++j)
+                assembledLocalRhs(localToGlobal[j],0) += localRhs(j,0);
+            auditSetup += auditTimer.stop();
+
             {
                 prec.addSubdomain(
                     gsScaledDirichletPrec<>::restrictToSkeleton(
@@ -919,7 +999,8 @@ int main(int argc, char *argv[])
 
                 std::vector<gsSparseVector<real_t>> uniqueConstraints;
                 std::vector<index_t> uniqueDofIndices;
-                std::set<index_t> seen;
+                // A collapsed CAD edge can identify distinct local corners with one
+                // global primal value. Retain each independent local constraint.
                 for (size_t i = 0; i < pDofIndices.size(); ++i)
                 {
                     // Skip constraints whose vector is zero: the corner DOF is
@@ -928,11 +1009,15 @@ int main(int argc, char *argv[])
                     // Adding a zero row/column to the saddle-point system would
                     // make it singular and crash the SparseLU solve.
                     if (pConstraints[i].nonZeros() == 0) continue;
-                    if (seen.find(pDofIndices[i]) == seen.end())
+                    bool duplicate = false;
+                    for (size_t j=0; j<uniqueConstraints.size(); ++j)
+                        if (uniqueDofIndices[j] == pDofIndices[i]
+                            && (uniqueConstraints[j]-pConstraints[i]).norm() == 0)
+                            duplicate = true;
+                    if (!duplicate)
                     {
                         uniqueConstraints.push_back(pConstraints[i]);
                         uniqueDofIndices.push_back(pDofIndices[i]);
-                        seen.insert(pDofIndices[i]);
                     }
                 }
 
@@ -948,6 +1033,18 @@ int main(int argc, char *argv[])
             }
         } // end for
 
+        gsStopwatch assemblyAuditTimer;
+        gsSparseMatrix<> assembledLocalMatrix(A.matrix().rows(), A.matrix().cols());
+        assembledLocalMatrix.setFrom(assembledLocalEntries);
+        gsInfo << "\nAssembly audit: relative matrix difference = "
+               << (assembledLocalMatrix-A.matrix()).norm()/A.matrix().norm()
+               << ", relative RHS difference = "
+               << (assembledLocalRhs-A.rhs()).norm()/A.rhs().norm() << "\n";
+        GISMO_ENSURE((assembledLocalMatrix-A.matrix()).norm()/A.matrix().norm()<1.e-12
+                     && (assembledLocalRhs-A.rhs()).norm()/A.rhs().norm()<1.e-12,
+                     "Global and patch assembly disagree.");
+        auditSetup += assemblyAuditTimer.stop();
+
         if (ietiMapper.nPrimalDofs()>0)
         {
             gsLinearOperator<>::Ptr localSolver
@@ -962,14 +1059,18 @@ int main(int argc, char *argv[])
 
         prec.setupMultiplicityScaling();
         gsMatrix<> rhsForSchur = ieti.rhsForSchurComplement();
-        const double ietiSetup = timer.stop();
+        const double ietiSetup = timer.stop()-auditSetup;
 
         gsMatrix<> lambda, errorHistory;
 
         // Mean solve time over numRun repeats (as in runGlobalSolver): the Lagrange
         // multiplier is reset to the same seeded vector each repeat, so the PCG on
         // the Schur complement is deterministic and only the timing varies.
-        double ietiSolve = 0;
+        std::srand(1);
+        lambda.setRandom(ieti.nLagrangeMultipliers(),1);
+        gsConjugateGradient<>(ieti.schurComplement(),prec.preconditioner())
+            .setOptions(solverOpt).solveDetailed(rhsForSchur,lambda,errorHistory);
+        double ietiSolve = 0, ietiSquares = 0;
         for (index_t run = 0; run < numRun; ++run)
         {
             std::srand(1);
@@ -978,13 +1079,21 @@ int main(int argc, char *argv[])
             timer.restart();
             gsConjugateGradient<> PCG( ieti.schurComplement(), prec.preconditioner() );
             PCG.setOptions( solverOpt ).solveDetailed( rhsForSchur, lambda, errorHistory );
-            ietiSolve += timer.stop();
+            const double elapsed = timer.stop();
+            ietiSolve += elapsed;
+            ietiSquares += elapsed*elapsed;
         }
         ietiSolve /= numRun;
 
         std::vector<gsMatrix<>> uLocal = primal.distributePrimalSolution(
             ieti.constructSolutionFromLagrangeMultipliers(lambda)
         );
+
+        gsMatrix<> globalIeti = ietiMapper.constructGlobalSolutionFromLocalSolutions(uLocal);
+        gsInfo << "Solution audit: global relative residual = "
+               << (A.matrix()*globalIeti-A.rhs()).norm()/A.rhs().norm() << "\n";
+        GISMO_ENSURE(singular || (A.matrix()*globalIeti-A.rhs()).norm()/A.rhs().norm()<100*tolerance,
+                     "Reconstructed IETI solution fails the global residual audit.");
 
         // Reconstruct the global multipatch field for the L2 error.
         gsMultiPatch<> sol;
@@ -995,9 +1104,12 @@ int main(int argc, char *argv[])
         const bool    converged = errorHistory(iters, 0) < tolerance;
         BenchResult r;
         r.name = "IETI-DP (CG on Schur)"; r.iters = iters; r.setupTime = ietiSetup;
-        r.solveTime = ietiSolve; r.l2err = l2ErrorVsExact(mp, sol, uExact);
+        r.solveTime = ietiSolve;
+        r.solveStd = std::sqrt(std::max(0.0,ietiSquares/numRun-ietiSolve*ietiSolve));
+        r.l2err = l2ErrorVsExact(mp, sol, uExact);
         r.converged = converged;
         r.sol = give(sol);
+        r.globalCoefficients=globalIeti;
         results.push_back(r);
 
         // Unpreconditioned variant: same Schur complement, identity preconditioner.
@@ -1046,6 +1158,20 @@ int main(int argc, char *argv[])
                << " local patch solves. ";
     }
     gsInfo << "done.\n";
+
+    // Independent global residual and direct coefficient checks outside timing.
+    const gsMatrix<>& directCoefficients=results.front().globalCoefficients;
+    for (auto& result:results)
+        if (result.globalCoefficients.rows()==K.rows())
+        {
+            result.trueGlobalResidual=(K*result.globalCoefficients-F).norm()/F.norm();
+            result.relativeDirectDifference=(result.globalCoefficients-directCoefficients).norm()/directCoefficients.norm();
+            gsInfo << std::setprecision(17) << "GLOBAL_VERIFY_CSV," << result.name << ','
+                   << result.trueGlobalResidual << ',' << result.relativeDirectDifference << '\n';
+            GISMO_ENSURE(!result.converged || singular ||
+                         (result.trueGlobalResidual<100*tolerance && result.relativeDirectDifference<100*tolerance),
+                         "Converged global solution disagrees with the independent direct reference.");
+        }
 
     /******************** Print benchmark table ********************/
 
@@ -1101,7 +1227,7 @@ int main(int argc, char *argv[])
     {
         const BenchResult& r = results[i];
         gsInfo << std::left << std::setw(32) << r.name
-               << std::right << std::fixed << std::setprecision(4)
+               << std::right << std::fixed << std::setprecision(6)
                << std::setw(11) << r.setupTime
                << std::setw(11) << r.solveTime;
         if (r.iters < 0)
@@ -1127,8 +1253,7 @@ int main(int argc, char *argv[])
                   "      Neumann data), so no accuracy error is reported. The '" << l2Header << "' column is the\n"
                   "      L2 distance of each solution to the IETI-DP solution (the reference, hence 0).\n";
         if (!singular)
-            gsInfo << "      The converged solvers sharing one common value confirms they reached the\n"
-                      "      same discrete solution.\n";
+            gsInfo << "      Agreement is confirmed by small L2 distances to the IETI reference.\n";
         else
             gsInfo << "      (*) No Dirichlet data anywhere: the global Poisson system is pure-Neumann. It\n"
                       "      has been made well-posed -- the source was made compatible (mean(f) subtracted,\n"
@@ -1139,6 +1264,21 @@ int main(int argc, char *argv[])
         if (!refConverged)
             gsWarn << "      WARNING: the IETI-DP reference solver did not converge; the comparison\n"
                       "      column may be unreliable.\n";
+    }
+
+    if (!benchmarkCsv.empty())
+    {
+        std::ofstream csv(benchmarkCsv.c_str());
+        GISMO_ENSURE(csv, "Could not open classical benchmark CSV.");
+        csv << "geometry,degree,refinements,split_patches,tolerance,max_iterations,method,setup_s,solve_mean_s,solve_std_s,iterations,l2_distance,converged,true_global_residual,relative_direct_difference,gmres_restart,global_dofs\n";
+        csv << std::setprecision(17);
+        for (const auto & r : results)
+            csv << geometry << ',' << degree << ',' << refinements << ','
+                << splitPatches << ',' << tolerance << ',' << maxIterations << ','
+                << '"' << r.name << '"' << ',' << r.setupTime << ',' << r.solveTime << ','
+                << r.solveStd << ',' << r.iters << ',' << r.l2err << ','
+                << r.converged << ',' << r.trueGlobalResidual << ',' << r.relativeDirectDifference
+                << ',' << (focusedControls && r.name.compare(0,5,"GMRES")==0 ? gmresRestart : 0) << ',' << K.rows() << '\n';
     }
 
     if (plot)
